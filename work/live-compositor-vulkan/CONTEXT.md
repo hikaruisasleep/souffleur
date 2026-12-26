@@ -2,7 +2,7 @@
 type: work-unit
 title: "Live Compositor, Vulkan Renderer and Multi-Output"
 description: "Implement the 3-layer compositor, clock-synced transitions, output styles, output lock, multi-monitor outputs, and Vulkan/broadcast rendering."
-status: planned
+status: verified
 ---
 
 # live-compositor-vulkan — live compositor and vulkan renderer
@@ -27,7 +27,10 @@ Do NOT load: unrelated `work/` folders or full `_shared/SPECIFICATION.md` unless
 
 ## Outputs
 - `design.md` (design notes and decisions for this unit)
-- Target Rust crates, modules and harnesses: `crates/souffleur-compositor/`, `crates/souffleur-render-vk/` (to be designed)
+- Target Rust crates, modules and harnesses:
+  - `crates/souffleur-compositor/`
+  - `crates/souffleur-render-vk/`
+  - `crates/souffleur-harness/tests/compositor_harness.rs`
 
 ## Check
-Phase 4 compositor, transition timing, output lock, and Vulkan/broadcast rendering checks pass.
+`cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo build`, `cargo build --release`, `cargo test`, `cargo test --release`, and `python -I _tools/links.py` all pass with zero errors, and `check.md` starts with `pass`.

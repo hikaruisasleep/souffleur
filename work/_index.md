@@ -3,6 +3,6 @@
 
 - [Core Domain Model and Undo/Redo](core-domain/CONTEXT.md) - Implement pure Rust domain models for projects, shows, slide groups, layouts, slide items, templates, overlays, and undo/redo history. (verified)
 - [Foundation and Workspace Architecture](foundation-workspace/CONTEXT.md) - Scaffold the Cargo workspace, runtime invariants, monotonic clock, i18n primitives, and typed control-surface API. (verified)
-- [Live Compositor, Vulkan Renderer and Multi-Output](live-compositor-vulkan/CONTEXT.md) - Implement the 3-layer compositor, clock-synced transitions, output styles, output lock, multi-monitor outputs, and Vulkan/broadcast rendering. (planned)
+- [Live Compositor, Vulkan Renderer and Multi-Output](live-compositor-vulkan/CONTEXT.md) - Implement the 3-layer compositor, clock-synced transitions, output styles, output lock, multi-monitor outputs, and Vulkan/broadcast rendering. (verified)
 - [egui Operator Workspaces and Ergonomics](operator-ui/CONTEXT.md) - Build the egui desktop operator workspaces, persistent asset drawer, global quick search, and IME-safe keyboard navigation. (verified)
 - [Portable Storage, Atomic Persistence and Starter Interop](portable-storage-interop/CONTEXT.md) - Separate portable user data from machine-local state with crash-safe atomic writes, backups, and starter importers/exporters. (verified)

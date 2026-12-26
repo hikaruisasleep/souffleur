@@ -62,13 +62,13 @@ This checklist translates [_shared/MVP.md](_shared/MVP.md) into small, dependenc
 
 ## 4. Live Compositor, Vulkan Renderer and Multi-Output
 
-- [ ] **Renderer Abstraction**: Define backend-agnostic live renderer traits so Vulkan is the primary backend and Direct3D 12 can be added cleanly as a fallback without leaking API types into domain or UI code
-- [ ] **3-Layer Compositor**: Independently trigger, transition and clear Background/Media, Slide and Overlays layers (plus Clear All and Clear Audio)
-- [ ] **Transition Engine**: Implement Cut, Crossfade/Dissolve and basic Slide/Scale transitions with configurable per-layer duration synchronized to the monotonic clock
-- [ ] **Output Styles**: Support per-output overrides for enabled layers, resolution and aspect ratio, cropping, background fit, max visible lines, template override and first/last/all-slide metadata rendering
-- [ ] **Output Lock ("Live Prepare")**: Freeze active outputs while navigating or editing ahead, then unlock and push updates cleanly without audience disruption
-- [ ] **Physical Display Outputs**: Support multi-monitor output windows with exact bounds, DPI-aware positioning, monitor identification overlay and always-on-top control
-- [ ] **Broadcast Production Output**: Implement at least one broadcast-ready output — transparent/alpha-channel output (key/fill or capture into OBS, vMix or ATEM) or NDI output
+- [x] **Renderer Abstraction**: Define backend-agnostic live renderer traits so Vulkan is the primary backend and Direct3D 12 can be added cleanly as a fallback without leaking API types into domain or UI code
+- [x] **3-Layer Compositor**: Independently trigger, transition and clear Background/Media, Slide and Overlays layers (plus Clear All and Clear Audio)
+- [x] **Transition Engine**: Implement Cut, Crossfade/Dissolve and basic Slide/Scale transitions with configurable per-layer duration synchronized to the monotonic clock
+- [x] **Output Styles**: Support per-output overrides for enabled layers, resolution and aspect ratio, cropping, background fit, max visible lines, template override and first/last/all-slide metadata rendering
+- [x] **Output Lock ("Live Prepare")**: Freeze active outputs while navigating or editing ahead, then unlock and push updates cleanly without audience disruption
+- [x] **Physical Display Outputs**: Support multi-monitor output windows with exact bounds, DPI-aware positioning, monitor identification overlay and always-on-top control
+- [x] **Broadcast Production Output**: Implement at least one broadcast-ready output — transparent/alpha-channel output (key/fill or capture into OBS, vMix or ATEM) or NDI output
 
 ---
 

@@ -116,7 +116,7 @@ To keep the MVP focused, fast to build, and rock-solid, the following features f
 | **Automation & External Control** | Actions/triggers engine, global variables, emitters, MIDI, HID, OSC, WebSocket/REST API, LTC/MTC timecode, OBS / PowerPoint / Keynote remote control (the core typed control-surface API & MCP-ready seam are in MVP) |
 | **Companion Apps** | Full Remote control app, Controller pad app, Output Stream web app (only basic Stage display is in MVP) |
 | **Ecosystem & Importers** | Legacy presentation importers (ProPresenter, PowerPoint `.pptx` native, EasyWorship, OpenLP, ChordPro, etc.), external content providers (Planning Center, ChurchApps, Canva, AmazingLife, OnStage), cloud sync (S3/ChurchApps) |
-| **Access Control & AI** | Operator Profiles/permissions, local/cloud Speech-to-Text, automatic spoken scripture detection, LLM assistant |
+| **Access Control & Built-in AI** | Operator Profiles/permissions; built-in in-app AI features (local/cloud Speech-to-Text, automatic spoken scripture detection, embedded LLM chat assistant). *(External agentic coworking via the typed control-surface API & MCP-ready seam is in MVP — see Section 2.10.)* |
 
 ---
 

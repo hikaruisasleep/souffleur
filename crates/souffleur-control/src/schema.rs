@@ -1,0 +1,250 @@
+//! Discoverable schema metadata for the Control-Surface API (used by MCP adapters and tools).
+
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::protocol::PROTOCOL_VERSION;
+
+/// Classification of a control-surface operation.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OperationKind {
+    Command,
+    Query,
+    Event,
+}
+
+/// Schema entry describing one command, query, or event.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OperationSchema {
+    pub name: String,
+    pub kind: OperationKind,
+    pub description: String,
+    pub payload_schema: serde_json::Value,
+}
+
+/// Complete catalog of Control-Surface operations and their JSON payload schemas.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SchemaCatalog {
+    pub protocol_version: u32,
+    pub operations: Vec<OperationSchema>,
+}
+
+/// Builds the discoverable [`SchemaCatalog`] for the current protocol version.
+pub fn build_schema_catalog() -> SchemaCatalog {
+    let operations = vec![
+        op(
+            "ping",
+            OperationKind::Command,
+            "Verify control-surface responsiveness and emit a pong event.",
+            json!({"type": "null"}),
+        ),
+        op(
+            "next_slide",
+            OperationKind::Command,
+            "Advance to the next slide index.",
+            json!({"type": "null"}),
+        ),
+        op(
+            "previous_slide",
+            OperationKind::Command,
+            "Step back to the previous slide index.",
+            json!({"type": "null"}),
+        ),
+        op(
+            "jump_to_slide",
+            OperationKind::Command,
+            "Jump directly to a zero-based slide index.",
+            json!({
+                "type": "object",
+                "required": ["slide_index"],
+                "properties": { "slide_index": { "type": "integer", "minimum": 0 } }
+            }),
+        ),
+        op(
+            "jump_to_group",
+            OperationKind::Command,
+            "Jump to a named slide group by UUID.",
+            json!({
+                "type": "object",
+                "required": ["group_id"],
+                "properties": { "group_id": { "type": "string", "format": "uuid" } }
+            }),
+        ),
+        op(
+            "clear_layer",
+            OperationKind::Command,
+            "Clear an independent compositor or audio layer.",
+            json!({
+                "type": "object",
+                "required": ["layer"],
+                "properties": { "layer": { "type": "string", "enum": ["background", "slide", "overlays", "audio"] } }
+            }),
+        ),
+        op(
+            "clear_all",
+            OperationKind::Command,
+            "Clear all active presentation layers and audio.",
+            json!({"type": "null"}),
+        ),
+        op(
+            "set_output_lock",
+            OperationKind::Command,
+            "Enable or disable Output Lock (Live Prepare).",
+            json!({
+                "type": "object",
+                "required": ["locked"],
+                "properties": { "locked": { "type": "boolean" } }
+            }),
+        ),
+        op(
+            "send_stage_message",
+            OperationKind::Command,
+            "Display an operator alert message on stage confidence displays.",
+            json!({
+                "type": "object",
+                "required": ["text", "flash"],
+                "properties": {
+                    "text": { "type": "string" },
+                    "flash": { "type": "boolean" }
+                }
+            }),
+        ),
+        op(
+            "clear_stage_message",
+            OperationKind::Command,
+            "Clear the active stage confidence message.",
+            json!({"type": "null"}),
+        ),
+        op(
+            "set_locale",
+            OperationKind::Command,
+            "Switch active UI/output locale by registered locale code.",
+            json!({
+                "type": "object",
+                "required": ["locale_code"],
+                "properties": { "locale_code": { "type": "string" } }
+            }),
+        ),
+        op(
+            "undo",
+            OperationKind::Command,
+            "Undo the most recent domain edit.",
+            json!({"type": "null"}),
+        ),
+        op(
+            "redo",
+            OperationKind::Command,
+            "Redo the most recently undone domain edit.",
+            json!({"type": "null"}),
+        ),
+        op(
+            "get_status",
+            OperationKind::Query,
+            "Return runtime protocol version, uptime, locale, lock state, and event count.",
+            json!({"type": "null"}),
+        ),
+        op(
+            "get_live_state",
+            OperationKind::Query,
+            "Return current live slide index, layer states, output lock, and stage message.",
+            json!({"type": "null"}),
+        ),
+        op(
+            "get_schema_catalog",
+            OperationKind::Query,
+            "Return the discoverable schema catalog for all Control-Surface operations.",
+            json!({"type": "null"}),
+        ),
+        op(
+            "get_locale_info",
+            OperationKind::Query,
+            "Return active locale, text direction, and available locale metadata.",
+            json!({"type": "null"}),
+        ),
+        op(
+            "pong",
+            OperationKind::Event,
+            "Emitted in response to a ping command.",
+            json!({"type": "null"}),
+        ),
+        op(
+            "slide_changed",
+            OperationKind::Event,
+            "Emitted when the active slide index changes.",
+            json!({
+                "type": "object",
+                "required": ["slide_index"],
+                "properties": { "slide_index": { "type": "integer", "minimum": 0 } }
+            }),
+        ),
+        op(
+            "layer_cleared",
+            OperationKind::Event,
+            "Emitted when an independent layer is cleared.",
+            json!({
+                "type": "object",
+                "required": ["layer"],
+                "properties": { "layer": { "type": "string", "enum": ["background", "slide", "overlays", "audio"] } }
+            }),
+        ),
+        op(
+            "all_layers_cleared",
+            OperationKind::Event,
+            "Emitted when Clear All completes.",
+            json!({"type": "null"}),
+        ),
+        op(
+            "output_lock_changed",
+            OperationKind::Event,
+            "Emitted when Output Lock toggles.",
+            json!({
+                "type": "object",
+                "required": ["locked"],
+                "properties": { "locked": { "type": "boolean" } }
+            }),
+        ),
+        op(
+            "stage_message_changed",
+            OperationKind::Event,
+            "Emitted when a stage message is sent or cleared.",
+            json!({
+                "type": "object",
+                "required": ["message"],
+                "properties": { "message": { "type": ["object", "null"] } }
+            }),
+        ),
+        op(
+            "locale_changed",
+            OperationKind::Event,
+            "Emitted when the active locale changes.",
+            json!({
+                "type": "object",
+                "required": ["locale_code", "direction"],
+                "properties": {
+                    "locale_code": { "type": "string" },
+                    "direction": { "type": "string", "enum": ["ltr", "rtl"] }
+                }
+            }),
+        ),
+    ];
+
+    SchemaCatalog {
+        protocol_version: PROTOCOL_VERSION,
+        operations,
+    }
+}
+
+fn op(
+    name: &str,
+    kind: OperationKind,
+    description: &str,
+    payload_schema: serde_json::Value,
+) -> OperationSchema {
+    OperationSchema {
+        name: name.to_string(),
+        kind,
+        description: description.to_string(),
+        payload_schema,
+    }
+}

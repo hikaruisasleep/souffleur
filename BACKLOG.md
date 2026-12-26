@@ -9,13 +9,13 @@ This checklist translates [_shared/MVP.md](_shared/MVP.md) into small, dependenc
 
 ## 0. Foundation and Workspace Architecture
 
-- [ ] Define the Cargo workspace layout and crate boundaries (pure Rust domain crates, control-surface API crate and MCP adapter seam isolated from `egui`, graphics APIs and OS shells) and document them in [_shared/stack.md](_shared/stack.md)
-- [ ] Scaffold a compiling Cargo workspace (`cargo build`, `cargo clippy --all-targets --all-features` and `cargo fmt --check`)
-- [ ] Design and scaffold the **Agentic Coworking Control-Surface API**: a typed, serializable `Command` / `Query` / `Event` protocol (with schema metadata) that both `egui` and MCP-based workflows call to inspect state and control the surface
-- [ ] Implement runtime invariant helpers (strict debug assertions paired with safe, explicit release fallbacks)
-- [ ] Implement a shared monotonic clock abstraction for cross-output transition and timer synchronization
-- [ ] Implement a localization (`i18n`) dictionary loader with default-locale fallback and RTL-ready layout primitives
-- [ ] Provide a headless/local transport seam over the control-surface API to simplify MCP server integration and serve as a real-runtime userspace harness
+- [x] Define the Cargo workspace layout and crate boundaries (pure Rust domain crates, control-surface API crate and MCP adapter seam isolated from `egui`, graphics APIs and OS shells) and document them in [_shared/stack.md](_shared/stack.md)
+- [x] Scaffold a compiling Cargo workspace (`cargo build`, `cargo clippy --all-targets --all-features` and `cargo fmt --check`)
+- [x] Design and scaffold the **Agentic Coworking Control-Surface API**: a typed, serializable `Command` / `Query` / `Event` protocol (with schema metadata) that both `egui` and MCP-based workflows call to inspect state and control the surface
+- [x] Implement runtime invariant helpers (strict debug assertions paired with safe, explicit release fallbacks)
+- [x] Implement a shared monotonic clock abstraction for cross-output transition and timer synchronization
+- [x] Implement a localization (`i18n`) dictionary loader with default-locale fallback and RTL-ready layout primitives
+- [x] Provide a headless/local transport seam over the control-surface API to simplify MCP server integration and serve as a real-runtime userspace harness
 
 ---
 

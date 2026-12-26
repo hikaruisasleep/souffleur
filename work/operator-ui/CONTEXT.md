@@ -2,7 +2,7 @@
 type: work-unit
 title: "egui Operator Workspaces and Ergonomics"
 description: "Build the egui desktop operator workspaces, persistent asset drawer, global quick search, and IME-safe keyboard navigation."
-status: planned
+status: verified
 ---
 
 # operator-ui — egui operator workspaces and ergonomics
@@ -27,7 +27,9 @@ Do NOT load: unrelated `work/` folders or full `_shared/SPECIFICATION.md` unless
 
 ## Outputs
 - `design.md` (design notes and decisions for this unit)
-- Target Rust crates, modules and harnesses: `crates/souffleur-ui/` (to be designed)
+- Target Rust crates, modules and harnesses:
+  - `crates/souffleur-ui/`
+  - `crates/souffleur-harness/tests/ui_harness.rs`
 
 ## Check
-Phase 7 `egui` workspace builds, control-surface parity, and IME-safe shortcut harnesses pass.
+`cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo build`, `cargo build --release`, `cargo test`, `cargo test --release`, and `python -I _tools/links.py` all pass with zero errors, and `check.md` starts with `pass`.

@@ -1,0 +1,15 @@
+[package]
+name = "souffleur-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+eframe.workspace = true
+egui.workspace = true
+souffleur-app.workspace = true
+souffleur-control.workspace = true
+souffleur-core.workspace = true
+souffleur-domain.workspace = true
+souffleur-storage.workspace = true

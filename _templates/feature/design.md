@@ -1,18 +1,18 @@
 ---
 type: design
-title: "{Feature or Subsystem Name} - Design"
+title: "{Feature or Subsystem Name} — Design"
 ---
 
-# {Feature or Subsystem Name} - Design
+# {Feature or Subsystem Name} — Design
 
 ## Goal
-{What this work unit delivers and which section of `_shared/MVP.md` it satisfies.}
+{State what this work unit delivers and which section of `_shared/MVP.md` it satisfies.}
 
-## Interfaces & Data Model
-{Key structs, traits, file formats, or module boundaries — keeping Post-MVP extensibility in mind.}
+## Interfaces and Data Model
+{List key structs, traits, file formats or module boundaries while keeping Post-MVP extensibility intact.}
 
-## Edge Cases & Invariants
-{Which invariants from `_shared/invariants.md` apply and how they are enforced.}
+## Edge Cases and Invariants
+{List which invariants from `_shared/invariants.md` apply and how the code enforces them.}
 
 ## Verification Plan
-{Runtime invariant assertions (dev vs. release fallbacks), untrusted-input boundary validation, headless fuzz targets, and real-runtime or end-to-end harnesses.}
+{List runtime invariant assertions (debug vs. release fallbacks), untrusted-input boundary checks, headless fuzz targets and real-runtime userspace harnesses.}

@@ -1,25 +1,27 @@
-# work - active work units & order tracker
+# work — active work units and order tracker
 
-This folder is a **Record Library** of unnumbered kebab-case work units (subsystems and vertical slices), each stamped from `_templates/feature/`.
+This folder is a **Record Library** of unnumbered kebab-case work units (subsystems and vertical slices). Copy `_templates/feature/` to create each unit.
 
-> **Intentional ICM deviation**: Directories under `work/` are **not** prefixed with `NN_` numbers so folder names and links remain stable if priorities change. Instead, this file (`work/CONTEXT.md`) serves as the **reader-facing overview** of work order and completeness. Workers edit `status:` **only** in each unit's `work/<slug>/CONTEXT.md` frontmatter and run `python -I _tools/index.py work`, which regenerates `work/_index.md` and automatically syncs the `Status` column below (never hand-edit statuses in this table).
+> **Intentional ICM deviation**: Folder names under `work/` do not use `NN_` prefixes. This keeps paths and links stable when priorities change. This file (`work/CONTEXT.md`) is the **reader-facing overview** of work order and completeness. Workers edit `status:` only in each unit's `work/<slug>/CONTEXT.md` frontmatter. Run `python -I _tools/index.py work` to regenerate `work/_index.md` and sync the `Status` column below. Do not edit statuses in this table by hand.
 
 ## Lifecycle
 
-Each work unit tracks its own `status:` in its `CONTEXT.md` frontmatter:
+Each work unit records its `status:` in its `CONTEXT.md` frontmatter:
+
 - `planned` — scoped in the work order below, not yet designed
-- `design` — `design.md` drafted and awaiting review/approval
-- `implementing` — Rust code, runtime invariants, and real-runtime harnesses in progress
+- `design` — `design.md` drafted and awaiting review or approval
+- `implementing` — Rust code, runtime invariants and real-runtime harnesses in progress
 - `verified` — implementation complete and `check.md` (or human check) passed
 
 ## Adding a work unit
 
 1. Copy `_templates/feature/` to `work/<kebab-slug>/`.
-2. Fill in `work/<kebab-slug>/CONTEXT.md` (exact `## Inputs`, `## Outputs`, and `## Check`).
-3. Add a row to the **Work Order** table below linking to `[{slug}]({slug}/CONTEXT.md)` (leave `Status` blank or `planned`).
-4. Run `python -I _tools/index.py work` and `python -I _tools/links.py`.
+2. Fill in `work/<kebab-slug>/CONTEXT.md` with exact `## Inputs`, `## Outputs` and `## Check` entries.
+3. Add a row to the **Work Order** table below that links to `[{slug}]({slug}/CONTEXT.md)`. Leave `Status` blank or set it to `planned`.
+4. Run `python -I _tools/index.py work`.
+5. Run `python -I _tools/links.py`.
 
-## Work Order & Completeness
+## Work Order and Completeness
 
 | Order | Work Unit | Status | Depends On | Notes |
 |---:|---|---|---|---|

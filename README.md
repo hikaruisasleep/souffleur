@@ -3,7 +3,7 @@
 </h1>
 
 <p align="center">
-  Cross-platform, offline-first live presentation and production software built in Rust.
+  Offline-first live presentation and production software built in Rust for Windows (Linux planned).
 </p>
 
 <p align="center">
@@ -18,7 +18,7 @@
 
 ## Short Description
 
-**souffleur** is a cross-platform live presentation and production application for churches, conferences, concerts, and live venues. It helps teams prepare, organize, and run lyrics, scripture, slideshows, media, audio, live graphics, and performer confidence displays in real time.
+**souffleur** is an offline-first live presentation and production application for churches, conferences, concerts, and live venues (Windows primary, Linux planned; macOS is not supported). It helps teams prepare, organize, and run lyrics, scripture, slideshows, media, audio, live graphics, and performer confidence displays in real time.
 
 Built for live-show reliability, souffleur works 100% offline and separates content from visual presentation so one edit updates every output simultaneously—from full-screen auditorium projectors to transparent lower-third livestream feeds and stage confidence monitors.
 
@@ -27,14 +27,17 @@ Built for live-show reliability, souffleur works 100% offline and separates cont
 - **Decoupled Live Control and Multi-Output Display**: Drive independent physical displays and broadcast-ready outputs (transparent/alpha and/or NDI) from a dedicated operator workspace.
 - **Independent Layered Compositing**: Trigger, transition, and clear Background/Media, Slide, and persistent Overlay layers independently.
 - **Output Styles & Output Lock**: Render the same slide differently per destination (full-screen, cropped, or lower-third), and freeze live outputs while editing ahead ("Live Prepare").
-- **Stage Confidence Displays**: Show performers current and next slides, slide notes, countdown timers, clocks, and live operator messages.
-- **Offline Scripture & Media**: Import and search local Bible databases (OSIS, Zefania, Beblia, OpenSong, JSON), and play local video, images, and audio playlists with crash-safe atomic persistence.
+- **Stage Confidence Displays**: Show performers current and next slides, slide notes, countdown timers, clocks, and live operator messages on dedicated stage monitors.
+- **Offline Scripture & Media**: Import and search local Bible databases (OSIS, Zefania, Beblia, OpenSong, JSON), and play local video, images, PDFs, and audio playlists with crash-safe atomic persistence.
+- **Agentic Coworking & MCP-Ready Control Surface**: Built command-first around a typed, serializable `Command` / `Query` / `Event` API shared by the operator UI and Model Context Protocol (MCP) workflows.
 
 ## Architecture & Tech Stack
 
+- **Target Platforms**: Windows (MVP primary), Linux (planned post-MVP); macOS is not supported
 - **Language**: Rust
 - **Operator-Facing UI**: `egui`
-- **Viewer-Facing & Stage-Facing Live Displays**: Vulkan (primary) with a planned Direct3D 12 fallback behind a backend-agnostic renderer abstraction
+- **Viewer-Facing & Stage-Facing Live Displays**: Vulkan (primary) with a planned Direct3D 12 fallback behind a backend-agnostic renderer abstraction (future browser-based stage view will use `wgpu`)
+- **Control Surface**: Typed, serializable `Command` / `Query` / `Event` API designed for MCP-based coworking workflows
 
 ## Project Status
 

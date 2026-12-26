@@ -116,6 +116,11 @@ pub enum Command {
         layout_override: Option<LayoutId>,
         project_item_id: Option<ItemId>,
     },
+    ImportPlainTextLyrics {
+        title: String,
+        category: String,
+        text: String,
+    },
 }
 
 /// Typed read-only queries routed through [`crate::ControlSurface`].

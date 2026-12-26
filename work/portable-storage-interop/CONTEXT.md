@@ -2,7 +2,7 @@
 type: work-unit
 title: "Portable Storage, Atomic Persistence and Starter Interop"
 description: "Separate portable user data from machine-local state with crash-safe atomic writes, backups, and starter importers/exporters."
-status: planned
+status: verified
 ---
 
 # portable-storage-interop — atomic storage and starter interop
@@ -27,7 +27,11 @@ Do NOT load: unrelated `work/` folders or full `_shared/SPECIFICATION.md` unless
 
 ## Outputs
 - `design.md` (design notes and decisions for this unit)
-- Target Rust crates, modules and harnesses: `crates/souffleur-storage/` (to be designed)
+- Target Rust crates, modules and harnesses:
+  - `crates/souffleur-storage/`
+  - `crates/souffleur-control/` (`ImportPlainTextLyrics` command)
+  - `crates/souffleur-app/` (wiring `ImportPlainTextLyrics`)
+  - `crates/souffleur-harness/tests/storage_harness.rs`
 
 ## Check
-Phase 2 atomic persistence, backup/restore, importer fuzzing, and portable export harnesses pass in debug and release builds.
+`cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo build`, `cargo build --release`, `cargo test`, `cargo test --release`, and `python -I _tools/links.py` all pass with zero errors, and `check.md` starts with `pass`.

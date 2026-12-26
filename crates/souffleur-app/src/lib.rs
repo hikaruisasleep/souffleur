@@ -611,6 +611,26 @@ impl ControlSurface for AppRuntime {
                     self.max_event_history,
                 ));
             }
+            Command::ImportPlainTextLyrics {
+                title,
+                category,
+                text,
+            } => {
+                let show = souffleur_storage::import_text::import_plain_text_lyrics(
+                    &title, &category, &text, now_unix,
+                )
+                .map_err(|e| ControlError::InvalidRequest(e.to_string()))?;
+                let mut next_doc = guard.document.clone();
+                next_doc.shows.insert(show.id, show);
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Import plain-text lyrics",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
         }
 
         Ok(emitted)

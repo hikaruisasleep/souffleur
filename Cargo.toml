@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/souffleur-core",
     "crates/souffleur-domain",
+    "crates/souffleur-storage",
     "crates/souffleur-control",
     "crates/souffleur-app",
     "crates/souffleur-harness",
@@ -22,5 +23,6 @@ uuid = { version = "1", features = ["v4", "serde"] }
 
 souffleur-core = { path = "crates/souffleur-core" }
 souffleur-domain = { path = "crates/souffleur-domain" }
+souffleur-storage = { path = "crates/souffleur-storage" }
 souffleur-control = { path = "crates/souffleur-control" }
 souffleur-app = { path = "crates/souffleur-app" }

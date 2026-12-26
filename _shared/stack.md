@@ -4,6 +4,7 @@ One home for the locked-in implementation stack, architectural boundaries, and C
 
 ## Stack
 
+- **Target Platforms**: **Windows** (MVP primary target). Linux is planned post-MVP (not prioritized for MVP). **macOS is not supported.**
 - **Language / Runtime**: Rust (Cargo workspace — layout TBD once scaffolded)
 - **Operator-Facing UI**: `egui`
   - Keep `egui` strictly decoupled from pure Rust domain crates and from the live display render loop so UI work never stalls frame-critical audience or stage presentation.
@@ -11,6 +12,7 @@ One home for the locked-in implementation stack, architectural boundaries, and C
 - **Viewer-Facing & Stage-Facing Live Displays**:
   - **Primary backend**: Vulkan
   - **Planned fallback**: Direct3D 12
+  - **Future browser-based Local Network Stage Layout View (Post-MVP)**: `wgpu` to run the Vulkan/D3D rendering code in the browser (deferred from MVP; MVP Stage Display targets physical stage monitors only).
   - Keep the live display compositor behind a backend-agnostic renderer abstraction so graphics API types never leak into domain or UI code.
 
 ## Commands
@@ -18,7 +20,7 @@ One home for the locked-in implementation stack, architectural boundaries, and C
 Run from the repository root:
 
 - **Build**: `cargo build` (release: `cargo build --release`)
-- **Test**: `cargo test`
+- **Real-Runtime Userspace Tests / Harnesses** *(no unit tests)*: `cargo test`
 - **Lint**: `cargo clippy --all-targets --all-features`
 - **Format**: `cargo fmt --check`
 - **ICM Link Check**: `python -I _tools/links.py`

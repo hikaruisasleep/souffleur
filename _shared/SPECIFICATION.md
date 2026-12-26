@@ -6,7 +6,7 @@
 
 ## 1. Product Purpose & User Personas
 
-**souffleur** is a cross-platform live presentation and production application for churches, conferences, concerts, and live venues. It enables teams to prepare, organize, and present lyrics, scripture, slideshows, media, audio, live graphics, and performer confidence displays in real time.
+**souffleur** is a live presentation and production application for churches, conferences, concerts, and live venues (Windows primary, Linux planned; macOS is not supported). It enables teams to prepare, organize, and present lyrics, scripture, slideshows, media, audio, live graphics, and performer confidence displays in real time.
 
 ### User Personas
 1. **Service / Content Editor**: Prepares songs, sermon decks, scripture readings, media playlists, templates, overlays, and service schedules ahead of an event.
@@ -244,7 +244,7 @@ Built-in local HTTP + real-time bidirectional servers (with mDNS/Bonjour discove
   - **Local Recording**: Record live outputs directly to local video files.
 - **External Control & APIs**:
   - **MIDI** (in/out), **HID** (USB controllers/foot pedals), **OSC** (in/out), **WebSocket**, and **REST API** for bidirectional control and status queries (e.g., Stream Deck / Companion integration).
-  - **OBS Studio** integration and native external presentation control (PowerPoint, Keynote, LibreOffice Impress).
+  - **OBS Studio** integration and native external presentation control (PowerPoint, LibreOffice Impress).
   - **Spotify / Now Playing** integration for music metadata.
 
 ### 4.3 Agentic Coworking & MCP Control Surface
@@ -282,7 +282,7 @@ Built-in local HTTP + real-time bidirectional servers (with mDNS/Bonjour discove
 6. **Internationalization & RTL**:
    - All user-facing strings must be externalized into locale dictionaries with automatic fallback to a default language.
    - The operator UI must support both LTR and RTL reading directions using logical layout properties.
-7. **Cross-Platform Parity**: Full support for Windows, macOS, and Linux, isolating OS-specific windowing, media codecs, audio devices, GPU selection, and hardware capture drivers behind clean platform abstractions.
+7. **Platform Support**: Target **Windows** (primary) with **Linux** planned (macOS is not supported), isolating OS-specific windowing, media codecs, audio devices, GPU selection, and hardware capture drivers behind clean platform abstractions.
 8. **Hardware Acceleration & Diagnostics**: Support selectable GPU/hardware acceleration with startup-consistent compositor configuration, automatic GPU health diagnostics, and graceful software fallback when hardware acceleration is disabled or unavailable.
-9. **Testability**: Core domain logic (layout resolution, scripture reference parsing, chord transposition, importers/exporters, condition evaluation, timeline/timecode math, sync ledger/merge) must be cleanly isolated from UI and platform shells to allow fast, deterministic automated verification.
+9. **Verification & Invariant Safety**: Core domain logic (layout resolution, scripture reference parsing, chord transposition, importers/exporters, condition evaluation, timeline/timecode math, sync ledger/merge) must be cleanly isolated from UI and platform shells to allow continuous runtime invariant checking, headless fuzzing, and real-runtime userspace verification.
 10. **Agentic Coworking & Surface Controllability**: All state mutations, live controls, and state queries must be exposed through a clear, typed, serializable control-surface API decoupled from the operator UI so human operators and MCP-based agentic workflows operate on the exact same invariant-checked surface.

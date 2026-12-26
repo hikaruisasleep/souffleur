@@ -20,7 +20,7 @@ A generic slideshow tool (like a basic slide deck viewer) is **not** live presen
 
 ### 2.1 Projects & Service Order
 - **Projects & Folders**: Create, rename, nest, and delete folders and projects.
-- **Ordered Service Playlist**: Add, reorder, and remove **Shows**, **Media** (images/videos), **Audio**, **Overlays**, and colored **Section** dividers within a project.
+- **Ordered Service Playlist**: Add, reorder, and remove **Shows**, **Media** (images/videos), **Audio**, **Overlays**, **PDFs** (standalone project items), and colored **Section** dividers within a project.
 - **Played-State Indicator**: Track which items have been presented during the current session.
 
 ### 2.2 Shows, Slide Groups & Layouts
@@ -52,7 +52,7 @@ Support the core set of slide items needed for live events:
 - **Output Lock ("Live Prepare")**: Freeze active outputs while the operator edits slides or navigates ahead, then unlock/push updates cleanly.
 
 ### 2.5 Stage Confidence Display
-- **Stage Layouts**: Configurable stage view assigned to either a physical stage monitor or a lightweight local-network web view.
+- **Stage Layouts**: Configurable stage view assigned to a physical stage monitor. *(Browser-based local-network Stage Layout view is deferred to Post-MVP.)*
 - **Essential Stage Items**:
   - Current slide text and Next slide (`+1`) preview
   - Slide notes
@@ -108,13 +108,14 @@ To keep the MVP focused, fast to build, and rock-solid, the following features f
 
 | Category | Deferred Features |
 | :--- | :--- |
+| **Platforms** | Linux support (deferred from MVP; not prioritized yet). macOS is not supported. |
 | **Broadcast & Video Hardware** | Blackmagic DeckLink SDI/HDMI, OMT, RTMP multi-destination streaming, WebRTC, local video file recording, multi-projector edge blending, live camera/screen capture inputs |
 | **Advanced Slide Content** | Inline chords & transposition, progressive click/line reveal, scrolling marquees, charts, tables, web embeds, QR codes, weather, audio visualizers, live captions, conditional visibility trees, slide/project timelines |
 | **Procedural Visuals & Drawing** | Built-in procedural effects library (aurora, rain, mesh gradients, etc.), Draw/live annotation tools (spotlight, pointer, zoom, paint, particles) |
 | **Audio Engineering** | Multichannel audio routing matrix, real-time DSP effects chain (EQ, compressor, limiter, reverb, sidechain, etc.), metronome, channel recording, Icecast, Now Playing export |
 | **Advanced Scripture & Calendar** | API-backed online Bible providers with caching, multi-version parallel Bible collections with versification offsets, per-translation-count templates (2–4 translations), Calendar view, recurring scheduled events, ICS sync |
-| **Automation & External Control** | Actions/triggers engine, global variables, emitters, MIDI, HID, OSC, WebSocket/REST API, LTC/MTC timecode, OBS / PowerPoint / Keynote remote control (the core typed control-surface API & MCP-ready seam are in MVP) |
-| **Companion Apps** | Full Remote control app, Controller pad app, Output Stream web app (only basic Stage display is in MVP) |
+| **Automation & External Control** | Actions/triggers engine, global variables, emitters, MIDI, HID, OSC, WebSocket/REST API, LTC/MTC timecode, OBS / PowerPoint / LibreOffice remote control (the core typed control-surface API & MCP-ready seam are in MVP) |
+| **Companion Apps** | All local-network companion web apps: Remote control app, Controller pad app, Output Stream web app, and browser-based Local Network Stage Layout View (MVP Stage Display uses physical stage monitors only) |
 | **Ecosystem & Importers** | Legacy presentation importers (ProPresenter, PowerPoint `.pptx` native, EasyWorship, OpenLP, ChordPro, etc.), external content providers (Planning Center, ChurchApps, Canva, AmazingLife, OnStage), cloud sync (S3/ChurchApps) |
 | **Access Control** | Operator Profiles and permissions |
 
@@ -122,7 +123,7 @@ To keep the MVP focused, fast to build, and rock-solid, the following features f
 
 ## 4. MVP Acceptance Scenarios (Definition of Done)
 
-The MVP is complete when a real operator can execute all seven scenarios offline on Windows, macOS, and Linux without crashes, visual glitches, or data loss:
+The MVP is complete when a real operator can execute all seven scenarios offline on Windows without crashes, visual glitches, or data loss:
 
 1. **Pre-Service Preparation**:
    - Create a new Project with section headers, import lyrics from plain text into a Show, organize them into Verse/Chorus groups, create a custom Layout repeating the Chorus, apply a Template, and attach a looping video background and an announcement Overlay.
@@ -147,6 +148,6 @@ The MVP is complete when a real operator can execute all seven scenarios offline
 Once the MVP is stable in live use, expand toward [SPECIFICATION.md](SPECIFICATION.md) in cohesive phases:
 
 1. **Phase 2 — Church & Presentation Ecosystem**: API-backed Bibles & multi-version parallel Scripture Collections, high-priority importers (ProPresenter, PowerPoint, ChordPro, OpenLP, EasyWorship), and Chords mode.
-2. **Phase 3 — Networked Control & Automation**: Companion Remote/Controller apps, Actions/Variables/Triggers, and external control protocols (OSC, WebSocket/REST API, MIDI, HID, OBS).
+2. **Phase 3 — Networked Control & Automation**: Companion Remote/Controller/Stage web apps (including browser-based Local Network Stage Layout View), Actions/Variables/Triggers, and external control protocols (OSC, WebSocket/REST API, MIDI, HID, OBS).
 3. **Phase 4 — Advanced Broadcast & Audio**: RTMP streaming & recording, Blackmagic/OMT/WebRTC, live camera/screen capture, multi-projector edge blending, and the Audio Routing/DSP engine.
 4. **Phase 5 — Cloud, Scheduling & Creative Tools**: External content providers (Planning Center, ChurchApps, Canva), Cloud Sync, Calendar/Timelines/Timecode, Operator Profiles, Procedural Effects, and Draw tools.

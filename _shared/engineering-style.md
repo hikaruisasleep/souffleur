@@ -34,10 +34,12 @@ One home for Git workflow, runtime safety philosophy, verification gates, docume
 
 ## 2. Runtime Safety: "Write Asserts, Not Tests" & "Crash Early, Crash Often"
 
-- **Invariants over mock tests**: Do not write mock-heavy unit tests to satisfy checklists. Prefer runtime invariant assertions (`debug_assert!` / `assert!`) and immediate stack traces inside real code paths so bugs fail fast at the exact bad state transition instead of turning into silent state rot.
-- **Untrusted-input boundary**: Crash early inside internal logic and owned invariants, not on external input. Isolate, validate, and gracefully handle untrusted external inputs (user files, network packets, malformed configs/data, third-party APIs).
+- **No unit testing ("test" = real-runtime userspace tests only)**: Do not write unit tests or mock-heavy tests. Any automated "test" (`cargo test`) refers strictly to real-runtime userspace / end-to-end harnesses, never mocked unit tests.
+- **Invariants over unit tests**: Prefer runtime invariant assertions (`debug_assert!` or a project `invariant!` macro) and immediate stack traces inside real code paths so bugs fail fast at the exact bad state transition instead of turning into silent state rot.
+- **Live-output crash boundary**: Active audience and stage outputs must never crash in release/production builds. Use `debug_assert!` (or a project `invariant!` macro that panics in dev/debug builds and logs + triggers a verified safe fallback in release builds) inside live paths; reserve release-mode `assert!` strictly for unrecoverable startup or data-corruption boundaries.
+- **Untrusted-input boundary**: Crash early inside internal logic and owned invariants (in dev/debug), not on external input. Isolate, validate, and gracefully handle untrusted external inputs (user files, network packets, malformed configs/data, third-party APIs).
 - **Dev vs. shipping fallbacks**: Run aggressive assertions in dev/debug builds to catch invalid states immediately. Pair dev assertions with safe, explicit fallbacks in release/production builds—and exercise those fallback paths explicitly during release-mode soak runs or fuzz passes so recovery code is never left unverified.
-- **Long-running & end-to-end verification**: Keep continuous invariant checks active during soak runs and long-running workloads. Use headless fuzzers to stress-test state transitions, inputs, and edge-case combinations. When automated verification is needed, use real-runtime or end-to-end harnesses over mocked unit tests to avoid mock drift.
+- **Long-running & end-to-end verification**: Keep continuous invariant checks active during soak runs and long-running workloads. Use headless fuzzers to stress-test state transitions, inputs, and edge-case combinations, and use real-runtime userspace/end-to-end harnesses to verify live behavior without mock drift.
 
 ## 3. Verification, Stage Gates & Context Hygiene
 
@@ -45,7 +47,7 @@ One home for Git workflow, runtime safety philosophy, verification gates, docume
   - All type checks and builds pass with zero failures.
   - Required runtime invariant checks, headless fuzzers, and any end-to-end harnesses pass.
   - Link/path integrity checks (`python -I _tools/links.py`) report zero broken paths.
-  - The current work unit's `## Check` passes (in `check.md` or human-verified) and tracking docs ([work/CONTEXT.md](../work/CONTEXT.md), `work/_index.md`) are updated.
+  - The current work unit's `## Check` passes (in `check.md` or human-verified) and tracking docs ([BACKLOG.md](../BACKLOG.md), [work/CONTEXT.md](../work/CONTEXT.md), `work/_index.md`) are updated via `python -I _tools/index.py work`.
 - **Context structure (ICM principles)**:
   - Route explicitly via top-level [AGENTS.md](../AGENTS.md) and [CONTEXT.md](../CONTEXT.md).
   - In `souffleur`, work units live as unnumbered kebab-case folders under `work/` with local `CONTEXT.md` contracts, and [work/CONTEXT.md](../work/CONTEXT.md) tracks work order and completeness.

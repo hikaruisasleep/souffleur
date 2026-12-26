@@ -1,6 +1,6 @@
 # souffleur
 
-Cross-platform, offline-first live presentation and production software built in Rust (`egui` operator UI; Vulkan primary / Direct3D 12 planned fallback for live audience and stage displays).
+Offline-first live presentation and production software built in Rust (Windows MVP, Linux planned post-MVP, no macOS; `egui` operator UI; Vulkan primary / Direct3D 12 planned fallback for live audience and stage displays; MCP-ready control-surface API).
 
 ## Where things live
 

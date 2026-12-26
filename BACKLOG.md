@@ -21,7 +21,7 @@ Actionable checklist translating [_shared/MVP.md](_shared/MVP.md) into smaller, 
 
 ## 1. Core Domain Model & Undo/Redo
 
-- [ ] **Projects & Folders**: Hierarchical folders (create, rename, nest, delete) and ordered project playlists holding Shows, Media, Audio, Overlays, and colored Section dividers
+- [ ] **Projects & Folders**: Hierarchical folders (create, rename, nest, delete) and ordered project playlists holding Shows, Media, Audio, Overlays, standalone PDFs, and colored Section dividers
 - [ ] **Session Played State**: Track which project items have been presented during the current live session
 - [ ] **Shows & Metadata**: Create, duplicate, categorize, search, and delete shows with core metadata (title, artist/author, copyright, CCLI, key, timestamps)
 - [ ] **Slide Groups**: Parent/Child slide hierarchy with named, color-coded groups, reusable global group definitions, and group keyboard shortcuts
@@ -82,7 +82,7 @@ Actionable checklist translating [_shared/MVP.md](_shared/MVP.md) into smaller, 
 
 ## 6. Stage Confidence Display
 
-- [ ] **Stage Layout Engine**: Configure and render Stage Layouts assigned to a physical stage monitor and/or a lightweight local-network web view
+- [ ] **Stage Layout Engine**: Configure and render Stage Layouts assigned to a physical stage monitor *(browser-based local-network Stage Layout view via `wgpu` is deferred to Post-MVP)*
 - [ ] **Core Stage Items**: Render current slide text, next slide (`+1`) preview, slide notes, active countdown timer, and wall-clock time
 - [ ] **Live Stage Messages**: Send real-time operator alerts/messages to the stage display with visual highlight/flash
 
@@ -104,7 +104,7 @@ Actionable checklist translating [_shared/MVP.md](_shared/MVP.md) into smaller, 
 
 ## 8. MVP Acceptance Verification (Definition of Done)
 
-Verify all seven scenarios from [_shared/MVP.md](_shared/MVP.md) offline on Windows, macOS, and Linux, alongside release-mode soak/fuzz runs of fallback paths:
+Verify all seven scenarios from [_shared/MVP.md](_shared/MVP.md) offline on Windows (MVP target platform), alongside release-mode soak/fuzz runs of fallback paths:
 
 - [ ] **Scenario 1 — Pre-Service Preparation**: Create project with section headers, import plain-text lyrics, organize Verse/Chorus groups, build a repeating-Chorus layout, apply a template, attach looping video background and announcement overlay
 - [ ] **Scenario 2 — Dual-Destination Live Production**: Run full-screen projector output + transparent/alpha or NDI lower-third output in sync via keyboard stepping from the same slide data

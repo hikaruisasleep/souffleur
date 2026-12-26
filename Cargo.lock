@@ -87,6 +87,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ash"
+version = "0.38.0+1.3.281"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0bb44936d800fea8f016d7f2311c6a4f97aebd5dc86f09906139ec848cf3a46f"
+dependencies = [
+ "libloading",
+]
+
+[[package]]
 name = "atomic-waker"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1840,6 +1849,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "souffleur-compositor"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "souffleur-core",
+ "souffleur-domain",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "souffleur-control"
 version = "0.1.0"
 dependencies = [
@@ -1878,11 +1897,23 @@ dependencies = [
  "serde",
  "serde_json",
  "souffleur-app",
+ "souffleur-compositor",
  "souffleur-control",
  "souffleur-core",
  "souffleur-domain",
+ "souffleur-render-vk",
  "souffleur-storage",
  "souffleur-ui",
+]
+
+[[package]]
+name = "souffleur-render-vk"
+version = "0.1.0"
+dependencies = [
+ "ash",
+ "souffleur-compositor",
+ "souffleur-core",
+ "souffleur-domain",
 ]
 
 [[package]]

@@ -1,0 +1,17 @@
+[package]
+name = "souffleur-render-vk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = ["vulkan"]
+vulkan = ["dep:ash"]
+d3d12 = []
+
+[dependencies]
+ash = { workspace = true, optional = true }
+souffleur-compositor.workspace = true
+souffleur-core.workspace = true
+souffleur-domain.workspace = true

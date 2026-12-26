@@ -82,7 +82,7 @@ Each **Item** has spatial geometry, visual styling (position, size, rotation, ty
 11. **Charts & Tables**: Data-driven charts (e.g., bar, pie/donut with configurable hole size) and styled tables with optional headers and per-cell styling.
 12. **Weather**: Location-based current/forecast weather (latitude, longitude, altitude, Celsius/Fahrenheit).
 13. **Audio Visualizer**: Real-time reactive visual meter/spectrum driven by live audio.
-14. **Live Captions**: Real-time speech-to-text caption display.
+14. **Live Captions**: Real-time caption display fed by external caption sources or the control-surface API.
 15. **Slide Progress Tracker**: Visual indicator of current slide position within the active show/layout.
 16. **Interactive Buttons**: Clickable items (primarily for Stage/Controller views) with press and release actions.
 
@@ -198,7 +198,7 @@ A **Stage Layout** defines a dedicated view for performers, worship leaders, or 
    - `paint` (freehand drawing with per-slide stroke persistence)
 5. **Stage**: Visual editor for designing and managing Stage Layouts and monitoring connected stage displays.
 6. **Calendar**: Month/day calendar view for scheduling events, recurring automation actions, and ICS feeds.
-7. **Settings**: Organized into General, Files/Data, Display/Outputs, Audio, Styles, Connections/Servers, Profiles, Themes, AI, and Other/Hardware.
+7. **Settings**: Organized into General, Files/Data, Display/Outputs, Audio, Styles, Connections/Servers, Profiles, Themes, and Other/Hardware.
 
 ### 3.2 Persistent Asset Drawer
 A collapsible bottom/side drawer providing tabbed access to all reusable assets and live tools:
@@ -253,7 +253,7 @@ Built-in local HTTP + real-time bidirectional servers (with mDNS/Bonjour discove
 
 ---
 
-## 5. Interoperability, Sync & AI Capabilities
+## 5. Interoperability & Cloud Sync
 
 ### 5.1 Content Importers & Exporters
 - **Presentation & Song Importers**: ProPresenter (protobuf & legacy XML), PowerPoint (`.pptx` native slide/shape conversion & PDF conversion), PDF (page-to-image / slide import), EasyWorship, OpenLP, OpenSong, ChordPro, SongBeamer, VideoPsalm, MediaShout, Quelea, EasySlides, SoftProjector, VerseVIEW, Word documents, CSV, plain text (with automatic section/group detection), and JSON.
@@ -265,11 +265,6 @@ Built-in local HTTP + real-time bidirectional servers (with mDNS/Bonjour discove
 - **Cloud Sync & Backups**:
   - Sync portable user data across devices via cloud providers (e.g., S3-compatible object storage, ChurchApps sync) using a sync ledger and conflict-aware merge strategy.
   - Automatic and manual local backups (with restore and backup pruning) plus media bundling/missing-media relocation.
-
-### 5.3 AI-Assisted Features (Optional & Pluggable)
-- **Speech-to-Text (STT)**: Real-time transcription via local offline models or cloud providers, feeding live captions and spoken-reference detection.
-- **Automatic Scripture Detection**: Parses spoken transcripts (handling spoken numbers, book names, and common mishearings) to suggest or auto-cue matching Bible verses in real time.
-- **LLM Assistant**: Pluggable local (e.g., Ollama) and cloud LLM providers supporting operator chat and structured tool/action execution.
 
 ---
 

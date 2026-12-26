@@ -116,7 +116,7 @@ To keep the MVP focused, fast to build, and rock-solid, the following features f
 | **Automation & External Control** | Actions/triggers engine, global variables, emitters, MIDI, HID, OSC, WebSocket/REST API, LTC/MTC timecode, OBS / PowerPoint / Keynote remote control (the core typed control-surface API & MCP-ready seam are in MVP) |
 | **Companion Apps** | Full Remote control app, Controller pad app, Output Stream web app (only basic Stage display is in MVP) |
 | **Ecosystem & Importers** | Legacy presentation importers (ProPresenter, PowerPoint `.pptx` native, EasyWorship, OpenLP, ChordPro, etc.), external content providers (Planning Center, ChurchApps, Canva, AmazingLife, OnStage), cloud sync (S3/ChurchApps) |
-| **Access Control & Built-in AI** | Operator Profiles/permissions; built-in in-app AI features (local/cloud Speech-to-Text, automatic spoken scripture detection, embedded LLM chat assistant). *(External agentic coworking via the typed control-surface API & MCP-ready seam is in MVP — see Section 2.10.)* |
+| **Access Control** | Operator Profiles and permissions |
 
 ---
 
@@ -149,4 +149,4 @@ Once the MVP is stable in live use, expand toward [SPECIFICATION.md](SPECIFICATI
 1. **Phase 2 — Church & Presentation Ecosystem**: API-backed Bibles & multi-version parallel Scripture Collections, high-priority importers (ProPresenter, PowerPoint, ChordPro, OpenLP, EasyWorship), and Chords mode.
 2. **Phase 3 — Networked Control & Automation**: Companion Remote/Controller apps, Actions/Variables/Triggers, and external control protocols (OSC, WebSocket/REST API, MIDI, HID, OBS).
 3. **Phase 4 — Advanced Broadcast & Audio**: RTMP streaming & recording, Blackmagic/OMT/WebRTC, live camera/screen capture, multi-projector edge blending, and the Audio Routing/DSP engine.
-4. **Phase 5 — Cloud, Scheduling & AI**: External content providers (Planning Center, ChurchApps, Canva), Cloud Sync, Calendar/Timelines/Timecode, Operator Profiles, Procedural Effects, Draw tools, and optional AI (STT/Scripture/LLM).
+4. **Phase 5 — Cloud, Scheduling & Creative Tools**: External content providers (Planning Center, ChurchApps, Canva), Cloud Sync, Calendar/Timelines/Timecode, Operator Profiles, Procedural Effects, and Draw tools.

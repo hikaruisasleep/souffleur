@@ -1,0 +1,30 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+*.pdb
+
+# Python (_tools scripts)
+__pycache__/
+*.py[cod]
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local IDE / editor configs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Logs, local caches & machine-local state
+*.log
+.cache/
+
+# Secrets & local environment files
+.env
+.env.*
+*.pem
+*.key

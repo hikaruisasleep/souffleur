@@ -8,8 +8,8 @@ pub mod transport;
 
 pub use protocol::{
     Command, ControlError, Event, EventEnvelope, HistorySnapshot, LayerKind, LayerLiveState,
-    LiveStateSnapshot, LocaleInfoSnapshot, Query, QueryResponse, StageMessageState, StatusSnapshot,
-    PROTOCOL_VERSION,
+    LiveStateSnapshot, LocaleInfoSnapshot, PlaybackSnapshot, Query, QueryResponse,
+    StageMessageState, StatusSnapshot, PROTOCOL_VERSION,
 };
 pub use schema::{build_schema_catalog, OperationKind, OperationSchema, SchemaCatalog};
 pub use surface::ControlSurface;

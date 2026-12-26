@@ -5,10 +5,10 @@ use std::sync::{Arc, RwLock};
 
 use souffleur_control::{
     build_schema_catalog, Command, ControlError, ControlSurface, Event, EventEnvelope,
-    HistorySnapshot, LayerKind, LayerLiveState, LiveStateSnapshot, LocaleInfoSnapshot, Query,
-    QueryResponse, StageMessageState, StatusSnapshot, PROTOCOL_VERSION,
+    HistorySnapshot, LayerKind, LayerLiveState, LiveStateSnapshot, LocaleInfoSnapshot,
+    PlaybackSnapshot, Query, QueryResponse, StageMessageState, StatusSnapshot, PROTOCOL_VERSION,
 };
-use souffleur_core::clock::{MonotonicClock, MonotonicInstant};
+use souffleur_core::clock::{MonotonicClock, MonotonicDuration, MonotonicInstant};
 use souffleur_core::i18n::{LocaleDictionary, Localization};
 use souffleur_core::ids::{LayoutId, ShowId};
 use souffleur_core::invariant;
@@ -17,6 +17,8 @@ use souffleur_domain::overlay::ActiveOverlays;
 use souffleur_domain::project::SessionPlayedState;
 use souffleur_domain::workspace::DomainDocument;
 use souffleur_domain::DomainError;
+use souffleur_media::audio::{AudioPlayerState, AudioTrack};
+use souffleur_media::transport::{MediaLayerTarget, MediaTransportState, PlaybackState};
 
 const DEFAULT_MAX_EVENT_HISTORY: usize = 1024;
 
@@ -36,6 +38,9 @@ struct RuntimeState {
     slide: LayerLiveState,
     overlays: LayerLiveState,
     audio: LayerLiveState,
+    background_media: MediaTransportState,
+    slide_media: MediaTransportState,
+    audio_player: AudioPlayerState,
     stage_message: Option<StageMessageState>,
     next_seq: u64,
     events: VecDeque<EventEnvelope>,
@@ -70,6 +75,9 @@ impl RuntimeState {
                 active: false,
                 cleared_at: None,
             },
+            background_media: MediaTransportState::default(),
+            slide_media: MediaTransportState::default(),
+            audio_player: AudioPlayerState::default(),
             stage_message: None,
             next_seq: 1,
             events: VecDeque::with_capacity(DEFAULT_MAX_EVENT_HISTORY),
@@ -279,6 +287,9 @@ impl ControlSurface for AppRuntime {
                     LayerKind::Audio => {
                         state.audio.active = false;
                         state.audio.cleared_at = Some(now);
+                        state
+                            .audio_player
+                            .stop_with_fade(MonotonicDuration::from_millis(500), now);
                     }
                 }
                 emitted.push(state.emit(
@@ -298,6 +309,9 @@ impl ControlSurface for AppRuntime {
                     layer.active = false;
                     layer.cleared_at = Some(now);
                 }
+                state
+                    .audio_player
+                    .stop_with_fade(MonotonicDuration::from_millis(500), now);
                 state.active_overlays.clear_all();
                 state.current_slide_index = None;
                 emitted.push(state.emit(now, Event::AllLayersCleared, self.max_event_history));
@@ -631,6 +645,181 @@ impl ControlSurface for AppRuntime {
                     &mut emitted,
                 );
             }
+            Command::LoadMedia {
+                layer,
+                path,
+                is_video,
+                duration_ms,
+                loop_playback,
+            } => {
+                let target = match layer {
+                    MediaLayerTarget::Background => {
+                        guard.background.active = true;
+                        &mut guard.background_media
+                    }
+                    MediaLayerTarget::Slide => {
+                        guard.slide.active = true;
+                        &mut guard.slide_media
+                    }
+                };
+                target.load(path, is_video, duration_ms, loop_playback, now);
+                emitted.push(guard.emit(
+                    now,
+                    Event::MediaTransportChanged { layer },
+                    self.max_event_history,
+                ));
+            }
+            Command::SetMediaPlayback { layer, playing } => {
+                let target = match layer {
+                    MediaLayerTarget::Background => &mut guard.background_media,
+                    MediaLayerTarget::Slide => &mut guard.slide_media,
+                };
+                if playing {
+                    target.play(now);
+                } else {
+                    target.pause(now);
+                }
+                emitted.push(guard.emit(
+                    now,
+                    Event::MediaTransportChanged { layer },
+                    self.max_event_history,
+                ));
+            }
+            Command::ScrubMedia { layer, position_ms } => {
+                let target = match layer {
+                    MediaLayerTarget::Background => &mut guard.background_media,
+                    MediaLayerTarget::Slide => &mut guard.slide_media,
+                };
+                target.scrub(position_ms, now);
+                emitted.push(guard.emit(
+                    now,
+                    Event::MediaTransportChanged { layer },
+                    self.max_event_history,
+                ));
+            }
+            Command::SetMediaLoop {
+                layer,
+                loop_playback,
+            } => {
+                let target = match layer {
+                    MediaLayerTarget::Background => &mut guard.background_media,
+                    MediaLayerTarget::Slide => &mut guard.slide_media,
+                };
+                target.set_loop(loop_playback);
+                emitted.push(guard.emit(
+                    now,
+                    Event::MediaTransportChanged { layer },
+                    self.max_event_history,
+                ));
+            }
+            Command::SetMediaMute { layer, muted } => {
+                let target = match layer {
+                    MediaLayerTarget::Background => &mut guard.background_media,
+                    MediaLayerTarget::Slide => &mut guard.slide_media,
+                };
+                target.set_muted(muted);
+                emitted.push(guard.emit(
+                    now,
+                    Event::MediaTransportChanged { layer },
+                    self.max_event_history,
+                ));
+            }
+            Command::SetMediaVolume { layer, volume } => {
+                let target = match layer {
+                    MediaLayerTarget::Background => &mut guard.background_media,
+                    MediaLayerTarget::Slide => &mut guard.slide_media,
+                };
+                target.set_volume(volume);
+                emitted.push(guard.emit(
+                    now,
+                    Event::MediaTransportChanged { layer },
+                    self.max_event_history,
+                ));
+            }
+            Command::PlayAudioTrack {
+                path,
+                title,
+                duration_ms,
+            } => {
+                guard.audio_player.play_track(
+                    AudioTrack {
+                        path,
+                        title,
+                        duration_ms,
+                    },
+                    now,
+                );
+                guard.audio.active = guard.audio_player.state == PlaybackState::Playing;
+                let state = guard.audio_player.state;
+                emitted.push(guard.emit(
+                    now,
+                    Event::AudioTransportChanged { state },
+                    self.max_event_history,
+                ));
+            }
+            Command::PlayAudioPlaylist {
+                playlist,
+                start_index,
+            } => {
+                guard.audio_player.play_playlist(playlist, start_index, now);
+                guard.audio.active = guard.audio_player.state == PlaybackState::Playing;
+                let state = guard.audio_player.state;
+                emitted.push(guard.emit(
+                    now,
+                    Event::AudioTransportChanged { state },
+                    self.max_event_history,
+                ));
+            }
+            Command::SetAudioPlayback { playing } => {
+                if playing {
+                    guard.audio_player.resume(now);
+                } else {
+                    guard.audio_player.pause(now);
+                }
+                guard.audio.active = guard.audio_player.state == PlaybackState::Playing;
+                let state = guard.audio_player.state;
+                emitted.push(guard.emit(
+                    now,
+                    Event::AudioTransportChanged { state },
+                    self.max_event_history,
+                ));
+            }
+            Command::StopAudio { fade_ms } => {
+                guard
+                    .audio_player
+                    .stop_with_fade(MonotonicDuration::from_millis(fade_ms), now);
+                guard.audio.active = guard.audio_player.state != PlaybackState::Stopped;
+                let state = guard.audio_player.state;
+                emitted.push(guard.emit(
+                    now,
+                    Event::AudioTransportChanged { state },
+                    self.max_event_history,
+                ));
+            }
+            Command::SetAudioVolume { volume } => {
+                guard.audio_player.set_volume(volume);
+                let state = guard.audio_player.state;
+                emitted.push(guard.emit(
+                    now,
+                    Event::AudioTransportChanged { state },
+                    self.max_event_history,
+                ));
+            }
+            Command::SetAudioMute { muted } => {
+                guard.audio_player.set_muted(muted);
+                let state = guard.audio_player.state;
+                emitted.push(guard.emit(
+                    now,
+                    Event::AudioTransportChanged { state },
+                    self.max_event_history,
+                ));
+            }
+            Command::TickPlayback => {
+                guard.background_media.advance_clock(now);
+                guard.slide_media.advance_clock(now);
+                guard.audio_player.advance_clock(now);
+                guard.audio.active = guard.audio_player.state != PlaybackState::Stopped;
+            }
         }
 
         Ok(emitted)
@@ -703,6 +892,12 @@ impl ControlSurface for AppRuntime {
             Query::GetPlayedItems => {
                 Ok(QueryResponse::PlayedItems(guard.played_state.all_played()))
             }
+            Query::GetPlaybackState => Ok(QueryResponse::PlaybackState(PlaybackSnapshot {
+                background_media: guard.background_media.clone(),
+                slide_media: guard.slide_media.clone(),
+                audio: guard.audio_player.clone(),
+                effective_audio_volume: guard.audio_player.effective_volume(now),
+            })),
         }
     }
 

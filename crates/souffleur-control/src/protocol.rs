@@ -12,6 +12,8 @@ use souffleur_domain::overlay::Overlay;
 use souffleur_domain::project::{Project, ProjectItemKind};
 use souffleur_domain::show::{Show, ShowSummary};
 use souffleur_domain::template::Template;
+use souffleur_media::audio::{AudioPlayerState, AudioPlaylist};
+use souffleur_media::transport::{MediaLayerTarget, MediaTransportState, PlaybackState};
 
 use crate::schema::SchemaCatalog;
 
@@ -121,6 +123,55 @@ pub enum Command {
         category: String,
         text: String,
     },
+    LoadMedia {
+        layer: MediaLayerTarget,
+        path: String,
+        is_video: bool,
+        duration_ms: u64,
+        loop_playback: bool,
+    },
+    SetMediaPlayback {
+        layer: MediaLayerTarget,
+        playing: bool,
+    },
+    ScrubMedia {
+        layer: MediaLayerTarget,
+        position_ms: u64,
+    },
+    SetMediaLoop {
+        layer: MediaLayerTarget,
+        loop_playback: bool,
+    },
+    SetMediaMute {
+        layer: MediaLayerTarget,
+        muted: bool,
+    },
+    SetMediaVolume {
+        layer: MediaLayerTarget,
+        volume: f32,
+    },
+    PlayAudioTrack {
+        path: String,
+        title: String,
+        duration_ms: u64,
+    },
+    PlayAudioPlaylist {
+        playlist: AudioPlaylist,
+        start_index: usize,
+    },
+    SetAudioPlayback {
+        playing: bool,
+    },
+    StopAudio {
+        fade_ms: u64,
+    },
+    SetAudioVolume {
+        volume: f32,
+    },
+    SetAudioMute {
+        muted: bool,
+    },
+    TickPlayback,
 }
 
 /// Typed read-only queries routed through [`crate::ControlSurface`].
@@ -136,6 +187,7 @@ pub enum Query {
     GetShow { show_id: ShowId },
     GetHistoryState,
     GetPlayedItems,
+    GetPlaybackState,
 }
 
 /// Live state of an individual compositor/audio layer.
@@ -197,6 +249,15 @@ pub struct HistorySnapshot {
     pub redo_len: usize,
 }
 
+/// Snapshot of live background/slide media transport and audio playlist playback.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlaybackSnapshot {
+    pub background_media: MediaTransportState,
+    pub slide_media: MediaTransportState,
+    pub audio: AudioPlayerState,
+    pub effective_audio_volume: f32,
+}
+
 /// Typed response returned by [`crate::ControlSurface::query`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload", rename_all = "snake_case")]
@@ -210,6 +271,7 @@ pub enum QueryResponse {
     Show(Show),
     HistoryState(HistorySnapshot),
     PlayedItems(Vec<ItemId>),
+    PlaybackState(PlaybackSnapshot),
 }
 
 /// Monotonically sequenced event envelope emitted by the runtime.
@@ -251,6 +313,12 @@ pub enum Event {
     },
     OverlayTriggered {
         overlay_id: OverlayId,
+    },
+    MediaTransportChanged {
+        layer: MediaLayerTarget,
+    },
+    AudioTransportChanged {
+        state: PlaybackState,
     },
 }
 

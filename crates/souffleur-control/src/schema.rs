@@ -175,6 +175,42 @@ pub fn build_schema_catalog() -> SchemaCatalog {
             json!({"type": "object", "required": ["title", "category", "text"]}),
         ),
         op(
+            "load_media",
+            OperationKind::Command,
+            "Load video or image media onto Background or Slide layer and start playback.",
+            json!({"type": "object", "required": ["layer", "path", "is_video", "duration_ms", "loop_playback"]}),
+        ),
+        op(
+            "set_media_playback",
+            OperationKind::Command,
+            "Play or pause live media on Background or Slide layer.",
+            json!({"type": "object", "required": ["layer", "playing"]}),
+        ),
+        op(
+            "scrub_media",
+            OperationKind::Command,
+            "Scrub live media position in milliseconds.",
+            json!({"type": "object", "required": ["layer", "position_ms"]}),
+        ),
+        op(
+            "play_audio_playlist",
+            OperationKind::Command,
+            "Start a sequential or looping AudioPlaylist.",
+            json!({"type": "object", "required": ["playlist", "start_index"]}),
+        ),
+        op(
+            "stop_audio",
+            OperationKind::Command,
+            "Stop audio playback with a smooth fade-out duration in milliseconds.",
+            json!({"type": "object", "required": ["fade_ms"]}),
+        ),
+        op(
+            "get_playback_state",
+            OperationKind::Query,
+            "Retrieve live Background/Slide media transport and audio playlist playback state.",
+            json!({"type": "null"}),
+        ),
+        op(
             "trigger_overlay",
             OperationKind::Command,
             "Activate an overlay on the Overlays layer.",

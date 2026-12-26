@@ -74,9 +74,9 @@ This checklist translates [_shared/MVP.md](_shared/MVP.md) into small, dependenc
 
 ## 5. Media and Audio Playback
 
-- [ ] **Media Library and Thumbnails**: Browse local media folders with off-thread thumbnail generation that does not stall live outputs
-- [ ] **Live Media Transport**: Support play/pause, scrub, loop, mute and volume controls for video and image playback on Background and Slide layers
-- [ ] **Audio Playback and Playlists**: Browse local audio folders, play/pause/stop tracks, control volume, run sequential or looping Audio Playlists and fade out smoothly on stop or Clear Audio
+- [x] **Media Library and Thumbnails**: Browse local media folders with off-thread thumbnail generation that does not stall live outputs
+- [x] **Live Media Transport**: Support play/pause, scrub, loop, mute and volume controls for video and image playback on Background and Slide layers
+- [x] **Audio Playback and Playlists**: Browse local audio folders, play/pause/stop tracks, control volume, run sequential or looping Audio Playlists and fade out smoothly on stop or Clear Audio
 
 ---
 

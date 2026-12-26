@@ -4,13 +4,19 @@ use std::collections::VecDeque;
 use std::sync::{Arc, RwLock};
 
 use souffleur_control::{
-    build_schema_catalog, Command, ControlError, ControlSurface, Event, EventEnvelope, LayerKind,
-    LayerLiveState, LiveStateSnapshot, LocaleInfoSnapshot, Query, QueryResponse, StageMessageState,
-    StatusSnapshot, PROTOCOL_VERSION,
+    build_schema_catalog, Command, ControlError, ControlSurface, Event, EventEnvelope,
+    HistorySnapshot, LayerKind, LayerLiveState, LiveStateSnapshot, LocaleInfoSnapshot, Query,
+    QueryResponse, StageMessageState, StatusSnapshot, PROTOCOL_VERSION,
 };
 use souffleur_core::clock::{MonotonicClock, MonotonicInstant};
 use souffleur_core::i18n::{LocaleDictionary, Localization};
+use souffleur_core::ids::{LayoutId, ShowId};
 use souffleur_core::invariant;
+use souffleur_domain::history::UndoHistory;
+use souffleur_domain::overlay::ActiveOverlays;
+use souffleur_domain::project::SessionPlayedState;
+use souffleur_domain::workspace::DomainDocument;
+use souffleur_domain::DomainError;
 
 const DEFAULT_MAX_EVENT_HISTORY: usize = 1024;
 
@@ -18,6 +24,12 @@ const DEFAULT_MAX_EVENT_HISTORY: usize = 1024;
 struct RuntimeState {
     started_at: MonotonicInstant,
     localization: Localization,
+    document: DomainDocument,
+    history: UndoHistory<DomainDocument>,
+    played_state: SessionPlayedState,
+    active_overlays: ActiveOverlays,
+    active_show_id: Option<ShowId>,
+    active_layout_override: Option<LayoutId>,
     output_locked: bool,
     current_slide_index: Option<usize>,
     background: LayerLiveState,
@@ -34,6 +46,12 @@ impl RuntimeState {
         Self {
             started_at,
             localization: Localization::with_default_en_us(),
+            document: DomainDocument::new(),
+            history: UndoHistory::default(),
+            played_state: SessionPlayedState::default(),
+            active_overlays: ActiveOverlays::default(),
+            active_show_id: None,
+            active_layout_override: None,
             output_locked: false,
             current_slide_index: None,
             background: LayerLiveState {
@@ -77,9 +95,25 @@ impl RuntimeState {
         self.events.push_back(envelope.clone());
         envelope
     }
+
+    fn active_slide_count(&self) -> Option<usize> {
+        let show_id = self.active_show_id?;
+        let show = self.document.shows.get(&show_id)?;
+        Some(show.resolve_layout(self.active_layout_override).len())
+    }
 }
 
-/// Core application runtime coordinating the monotonic clock, localization, and live control state.
+fn map_domain_error(err: DomainError) -> ControlError {
+    match err {
+        DomainError::NotFound(msg) => ControlError::NotFound(msg),
+        DomainError::InvalidColorHex(msg)
+        | DomainError::InvalidHierarchy(msg)
+        | DomainError::InvalidInput(msg) => ControlError::InvalidRequest(msg),
+    }
+}
+
+/// Core application runtime coordinating the monotonic clock, localization,
+/// domain document, undo/redo history, and live control state.
 pub struct AppRuntime {
     clock: Arc<dyn MonotonicClock>,
     state: RwLock<RuntimeState>,
@@ -121,11 +155,25 @@ impl AppRuntime {
             }
         }
     }
+
+    /// Provides mutable access to the domain document for integration harnesses without
+    /// bypassing the lock. Prefer [`ControlSurface::execute`] for normal operations.
+    pub fn with_document_mut<R>(
+        &self,
+        f: impl FnOnce(&mut DomainDocument) -> R,
+    ) -> Result<R, ControlError> {
+        let mut guard = self.state.write().map_err(|_| {
+            invariant!(false, "AppRuntime state lock poisoned");
+            ControlError::InternalFallback("runtime state lock poisoned".to_string())
+        })?;
+        Ok(f(&mut guard.document))
+    }
 }
 
 impl ControlSurface for AppRuntime {
     fn execute(&self, command: Command) -> Result<Vec<EventEnvelope>, ControlError> {
         let now = self.clock.now();
+        let now_unix = now.as_micros() / 1_000_000;
         let mut guard = self.state.write().map_err(|_| {
             invariant!(false, "AppRuntime state lock poisoned during execute");
             ControlError::InternalFallback("runtime state lock poisoned".to_string())
@@ -137,7 +185,16 @@ impl ControlSurface for AppRuntime {
                 emitted.push(guard.emit(now, Event::Pong, self.max_event_history));
             }
             Command::NextSlide => {
-                let next = guard.current_slide_index.map_or(0, |i| i.saturating_add(1));
+                let next = match (guard.current_slide_index, guard.active_slide_count()) {
+                    (None, Some(0)) => {
+                        return Err(ControlError::InvalidState(
+                            "active show has no enabled slides".to_string(),
+                        ))
+                    }
+                    (None, _) => 0,
+                    (Some(i), Some(len)) => i.saturating_add(1).min(len.saturating_sub(1)),
+                    (Some(i), None) => i.saturating_add(1),
+                };
                 guard.current_slide_index = Some(next);
                 guard.slide.active = true;
                 emitted.push(guard.emit(
@@ -157,6 +214,13 @@ impl ControlSurface for AppRuntime {
                 ));
             }
             Command::JumpToSlide { slide_index } => {
+                if let Some(len) = guard.active_slide_count() {
+                    if slide_index >= len {
+                        return Err(ControlError::InvalidRequest(format!(
+                            "slide_index {slide_index} out of bounds (len={len})"
+                        )));
+                    }
+                }
                 guard.current_slide_index = Some(slide_index);
                 guard.slide.active = true;
                 emitted.push(guard.emit(
@@ -165,32 +229,59 @@ impl ControlSurface for AppRuntime {
                     self.max_event_history,
                 ));
             }
-            Command::JumpToGroup { .. } => {
-                return Err(ControlError::NotSupportedYet(
-                    "JumpToGroup requires Phase 1 domain show state".to_string(),
+            Command::JumpToGroup { group_id } => {
+                let show_id = guard.active_show_id.ok_or_else(|| {
+                    ControlError::InvalidState("no active show selected".to_string())
+                })?;
+                let show = guard
+                    .document
+                    .shows
+                    .get(&show_id)
+                    .ok_or_else(|| ControlError::NotFound(format!("show {show_id}")))?;
+                let resolved = show.resolve_layout(guard.active_layout_override);
+                let target_index = resolved
+                    .iter()
+                    .position(|s| s.group_id == group_id)
+                    .ok_or_else(|| {
+                        ControlError::NotFound(format!("group {group_id} in active layout"))
+                    })?;
+                guard.current_slide_index = Some(target_index);
+                guard.slide.active = true;
+                emitted.push(guard.emit(
+                    now,
+                    Event::SlideChanged {
+                        slide_index: target_index,
+                    },
+                    self.max_event_history,
                 ));
             }
             Command::ClearLayer { layer } => {
+                let state = &mut *guard;
                 match layer {
                     LayerKind::Background => {
-                        guard.background.active = false;
-                        guard.background.cleared_at = Some(now);
+                        state.background.active = false;
+                        state.background.cleared_at = Some(now);
                     }
                     LayerKind::Slide => {
-                        guard.slide.active = false;
-                        guard.slide.cleared_at = Some(now);
-                        guard.current_slide_index = None;
+                        state.slide.active = false;
+                        state.slide.cleared_at = Some(now);
+                        state.current_slide_index = None;
                     }
                     LayerKind::Overlays => {
-                        guard.overlays.active = false;
-                        guard.overlays.cleared_at = Some(now);
+                        state
+                            .active_overlays
+                            .clear_unlocked(&state.document.overlays);
+                        state.overlays.active = !state.active_overlays.active_ids().is_empty();
+                        if !state.overlays.active {
+                            state.overlays.cleared_at = Some(now);
+                        }
                     }
                     LayerKind::Audio => {
-                        guard.audio.active = false;
-                        guard.audio.cleared_at = Some(now);
+                        state.audio.active = false;
+                        state.audio.cleared_at = Some(now);
                     }
                 }
-                emitted.push(guard.emit(
+                emitted.push(state.emit(
                     now,
                     Event::LayerCleared { layer },
                     self.max_event_history,
@@ -207,6 +298,7 @@ impl ControlSurface for AppRuntime {
                     layer.active = false;
                     layer.cleared_at = Some(now);
                 }
+                state.active_overlays.clear_all();
                 state.current_slide_index = None;
                 emitted.push(state.emit(now, Event::AllLayersCleared, self.max_event_history));
             }
@@ -259,9 +351,264 @@ impl ControlSurface for AppRuntime {
                     self.max_event_history,
                 ));
             }
-            Command::Undo | Command::Redo => {
-                return Err(ControlError::NotSupportedYet(
-                    "Undo/Redo requires Phase 1 domain history".to_string(),
+            Command::Undo => {
+                let state = &mut *guard;
+                let Some((label, restored)) = state.history.undo(&state.document) else {
+                    return Err(ControlError::InvalidState("nothing to undo".to_string()));
+                };
+                state.document = restored;
+                emitted.push(state.emit(
+                    now,
+                    Event::DomainChanged {
+                        label: format!("Undo: {label}"),
+                    },
+                    self.max_event_history,
+                ));
+                let can_undo = state.history.can_undo();
+                let can_redo = state.history.can_redo();
+                emitted.push(state.emit(
+                    now,
+                    Event::HistoryChanged { can_undo, can_redo },
+                    self.max_event_history,
+                ));
+            }
+            Command::Redo => {
+                let state = &mut *guard;
+                let Some((label, restored)) = state.history.redo(&state.document) else {
+                    return Err(ControlError::InvalidState("nothing to redo".to_string()));
+                };
+                state.document = restored;
+                emitted.push(state.emit(
+                    now,
+                    Event::DomainChanged {
+                        label: format!("Redo: {label}"),
+                    },
+                    self.max_event_history,
+                ));
+                let can_undo = state.history.can_undo();
+                let can_redo = state.history.can_redo();
+                emitted.push(state.emit(
+                    now,
+                    Event::HistoryChanged { can_undo, can_redo },
+                    self.max_event_history,
+                ));
+            }
+            Command::CreateFolder { name, parent_id } => {
+                let mut next_doc = guard.document.clone();
+                next_doc
+                    .create_folder(name, parent_id)
+                    .map_err(map_domain_error)?;
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Create folder",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
+            Command::RenameFolder { folder_id, name } => {
+                let mut next_doc = guard.document.clone();
+                next_doc
+                    .rename_folder(folder_id, name)
+                    .map_err(map_domain_error)?;
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Rename folder",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
+            Command::DeleteFolder { folder_id } => {
+                let mut next_doc = guard.document.clone();
+                next_doc
+                    .delete_folder(folder_id)
+                    .map_err(map_domain_error)?;
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Delete folder",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
+            Command::CreateProject { name, folder_id } => {
+                let mut next_doc = guard.document.clone();
+                next_doc
+                    .create_project(name, folder_id)
+                    .map_err(map_domain_error)?;
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Create project",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
+            Command::AddProjectItem { project_id, item } => {
+                let mut next_doc = guard.document.clone();
+                next_doc
+                    .add_project_item(project_id, item)
+                    .map_err(map_domain_error)?;
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Add project item",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
+            Command::CreateShow { title, category } => {
+                let mut next_doc = guard.document.clone();
+                next_doc
+                    .create_show(title, category, now_unix)
+                    .map_err(map_domain_error)?;
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Create show",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
+            Command::DuplicateShow { show_id } => {
+                let mut next_doc = guard.document.clone();
+                next_doc
+                    .duplicate_show(show_id, now_unix)
+                    .map_err(map_domain_error)?;
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Duplicate show",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
+            Command::DeleteShow { show_id } => {
+                let mut next_doc = guard.document.clone();
+                next_doc.delete_show(show_id).map_err(map_domain_error)?;
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Delete show",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
+            Command::UpdateSlideText {
+                show_id,
+                group_id,
+                slide_id,
+                item_id,
+                text,
+            } => {
+                let mut next_doc = guard.document.clone();
+                next_doc
+                    .update_slide_text(show_id, group_id, slide_id, item_id, text, now_unix)
+                    .map_err(map_domain_error)?;
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Update slide text",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
+            Command::UpsertTemplate { template } => {
+                let mut next_doc = guard.document.clone();
+                next_doc.upsert_template(template);
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Upsert template",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
+            Command::ApplyTemplateToShow {
+                show_id,
+                template_id,
+            } => {
+                let mut next_doc = guard.document.clone();
+                next_doc
+                    .apply_template_to_show(show_id, template_id, now_unix)
+                    .map_err(map_domain_error)?;
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Apply template",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
+            Command::UpsertOverlay { overlay } => {
+                let mut next_doc = guard.document.clone();
+                next_doc.upsert_overlay(overlay);
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Upsert overlay",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
+            Command::TriggerOverlay { overlay_id } => {
+                if !guard.document.overlays.contains_key(&overlay_id) {
+                    return Err(ControlError::NotFound(format!("overlay {overlay_id}")));
+                }
+                guard.active_overlays.activate(overlay_id);
+                guard.overlays.active = true;
+                emitted.push(guard.emit(
+                    now,
+                    Event::OverlayTriggered { overlay_id },
+                    self.max_event_history,
+                ));
+            }
+            Command::SetOverlayLocked { overlay_id, locked } => {
+                let mut next_doc = guard.document.clone();
+                next_doc
+                    .set_overlay_locked(overlay_id, locked)
+                    .map_err(map_domain_error)?;
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Set overlay lock",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
+            Command::ActivateShow {
+                show_id,
+                layout_override,
+                project_item_id,
+            } => {
+                if !guard.document.shows.contains_key(&show_id) {
+                    return Err(ControlError::NotFound(format!("show {show_id}")));
+                }
+                guard.active_show_id = Some(show_id);
+                guard.active_layout_override = layout_override;
+                guard.current_slide_index = Some(0);
+                guard.slide.active = true;
+                if let Some(item_id) = project_item_id {
+                    guard.played_state.mark_played(item_id);
+                }
+                emitted.push(guard.emit(
+                    now,
+                    Event::SlideChanged { slide_index: 0 },
+                    self.max_event_history,
                 ));
             }
         }
@@ -285,22 +632,57 @@ impl ControlSurface for AppRuntime {
                 output_locked: guard.output_locked,
                 event_count: guard.next_seq.saturating_sub(1),
             })),
-            Query::GetLiveState => Ok(QueryResponse::LiveState(LiveStateSnapshot {
-                output_locked: guard.output_locked,
-                current_slide_index: guard.current_slide_index,
-                background: guard.background,
-                slide: guard.slide,
-                overlays: guard.overlays,
-                audio: guard.audio,
-                stage_message: guard.stage_message.clone(),
-                timestamp: now,
-            })),
+            Query::GetLiveState => {
+                let active_layout_id = guard.active_layout_override.or_else(|| {
+                    guard
+                        .active_show_id
+                        .and_then(|sid| guard.document.shows.get(&sid))
+                        .map(|s| s.active_layout_id)
+                });
+                Ok(QueryResponse::LiveState(LiveStateSnapshot {
+                    output_locked: guard.output_locked,
+                    active_show_id: guard.active_show_id,
+                    active_layout_id,
+                    current_slide_index: guard.current_slide_index,
+                    active_overlay_ids: guard.active_overlays.active_ids().to_vec(),
+                    background: guard.background,
+                    slide: guard.slide,
+                    overlays: guard.overlays,
+                    audio: guard.audio,
+                    stage_message: guard.stage_message.clone(),
+                    timestamp: now,
+                }))
+            }
             Query::GetSchemaCatalog => Ok(QueryResponse::SchemaCatalog(build_schema_catalog())),
             Query::GetLocaleInfo => Ok(QueryResponse::LocaleInfo(LocaleInfoSnapshot {
                 active_code: guard.localization.active_code().to_string(),
                 direction: guard.localization.active_direction(),
                 available_locales: guard.localization.available_locales(),
             })),
+            Query::ListProjects => Ok(QueryResponse::Projects(
+                guard.document.projects.values().cloned().collect(),
+            )),
+            Query::ListShows { search } => Ok(QueryResponse::Shows(
+                guard.document.search_shows(search.as_deref()),
+            )),
+            Query::GetShow { show_id } => {
+                let show = guard
+                    .document
+                    .shows
+                    .get(&show_id)
+                    .cloned()
+                    .ok_or_else(|| ControlError::NotFound(format!("show {show_id}")))?;
+                Ok(QueryResponse::Show(show))
+            }
+            Query::GetHistoryState => Ok(QueryResponse::HistoryState(HistorySnapshot {
+                can_undo: guard.history.can_undo(),
+                can_redo: guard.history.can_redo(),
+                undo_len: guard.history.undo_len(),
+                redo_len: guard.history.redo_len(),
+            })),
+            Query::GetPlayedItems => {
+                Ok(QueryResponse::PlayedItems(guard.played_state.all_played()))
+            }
         }
     }
 
@@ -318,7 +700,6 @@ impl ControlSurface for AppRuntime {
             .filter(|e| e.seq > after_seq)
             .cloned()
             .collect();
-        // Verify monotonic sequence invariant on returned events.
         for pair in out.windows(2) {
             invariant!(
                 pair[0].seq < pair[1].seq,
@@ -333,4 +714,30 @@ impl ControlSurface for AppRuntime {
         }
         out
     }
+}
+
+fn commit_domain_edit(
+    guard: &mut RuntimeState,
+    next_doc: DomainDocument,
+    label: &str,
+    now: MonotonicInstant,
+    max_history: usize,
+    emitted: &mut Vec<EventEnvelope>,
+) {
+    guard.history.push_before_edit(label, &guard.document);
+    guard.document = next_doc;
+    emitted.push(guard.emit(
+        now,
+        Event::DomainChanged {
+            label: label.to_string(),
+        },
+        max_history,
+    ));
+    let can_undo = guard.history.can_undo();
+    let can_redo = guard.history.can_redo();
+    emitted.push(guard.emit(
+        now,
+        Event::HistoryChanged { can_undo, can_redo },
+        max_history,
+    ));
 }

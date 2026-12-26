@@ -8,3 +8,4 @@ license.workspace = true
 [dependencies]
 souffleur-control.workspace = true
 souffleur-core.workspace = true
+souffleur-domain.workspace = true

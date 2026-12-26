@@ -206,11 +206,11 @@ fn harness_untrusted_input_fuzz_pass() {
         assert!(resp.error.is_some());
     }
 
-    // Verify Undo returns NotSupportedYet cleanly without panicking.
+    // Verify Undo returns InvalidState cleanly when history is empty.
     let err = runtime
         .execute(souffleur_control::Command::Undo)
-        .expect_err("undo is not wired until Phase 1");
-    assert!(matches!(err, ControlError::NotSupportedYet(_)));
+        .expect_err("undo on empty history returns InvalidState");
+    assert!(matches!(err, ControlError::InvalidState(_)));
 
     // Untrusted locale JSON inputs must fail without panicking.
     assert!(LocaleDictionary::from_json("{bad").is_err());

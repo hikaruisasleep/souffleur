@@ -11,3 +11,4 @@ serde_json.workspace = true
 souffleur-app.workspace = true
 souffleur-control.workspace = true
 souffleur-core.workspace = true
+souffleur-domain.workspace = true

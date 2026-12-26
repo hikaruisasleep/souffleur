@@ -21,20 +21,20 @@ This checklist translates [_shared/MVP.md](_shared/MVP.md) into small, dependenc
 
 ## 1. Core Domain Model and Undo/Redo
 
-- [ ] **Projects and Folders**: Create, rename, nest and delete folders and ordered project playlists holding Shows, Media, Audio, Overlays, standalone PDFs and colored Section dividers
-- [ ] **Session Played State**: Track which project items have been presented during the current live session
-- [ ] **Shows and Metadata**: Create, duplicate, categorize, search and delete shows with core metadata (title, artist/author, copyright, CCLI, key and timestamps)
-- [ ] **Slide Groups**: Build the Parent/Child slide hierarchy with named, color-coded groups, reusable global group definitions and group keyboard shortcuts
-- [ ] **Layouts (Arrangements)**: Support multiple named layouts per show that reference Slide Groups in any order (including repeats without duplicating slide text) and per-project-item layout overrides
-- [ ] **Per-Layout Slide Attachments**: Attach background media, overlay, audio track, slide transition override or disabled/skip flag to individual layout slides
-- [ ] **Core Slide Items**:
-  - [ ] Rich Text item (font, size, weight, color, outline/shadow, alignment and line spacing) with shrink-to-fit auto-sizing
-  - [ ] Image and Video item (contain, cover and fill fit modes, cropping, loop, mute and volume)
-  - [ ] Basic Shape item (rectangles, ellipses and lines)
-  - [ ] Timer (countdown/count-up) and Digital Clock items
-- [ ] **Templates**: Create and apply reusable slide templates that update styling while preserving text content, tagging decorative items so re-applying a template replaces them cleanly without duplication
-- [ ] **Overlays**: Support reusable overlay canvases with an optional lock state so locked overlays survive "Clear Overlays"
-- [ ] **Undo / Redo**: Implement consistent multi-step undo/redo history across all edits to shows, slides, items, projects, templates, overlays and stage layouts
+- [x] **Projects and Folders**: Create, rename, nest and delete folders and ordered project playlists holding Shows, Media, Audio, Overlays, standalone PDFs and colored Section dividers
+- [x] **Session Played State**: Track which project items have been presented during the current live session
+- [x] **Shows and Metadata**: Create, duplicate, categorize, search and delete shows with core metadata (title, artist/author, copyright, CCLI, key and timestamps)
+- [x] **Slide Groups**: Build the Parent/Child slide hierarchy with named, color-coded groups, reusable global group definitions and group keyboard shortcuts
+- [x] **Layouts (Arrangements)**: Support multiple named layouts per show that reference Slide Groups in any order (including repeats without duplicating slide text) and per-project-item layout overrides
+- [x] **Per-Layout Slide Attachments**: Attach background media, overlay, audio track, slide transition override or disabled/skip flag to individual layout slides
+- [x] **Core Slide Items**:
+  - [x] Rich Text item (font, size, weight, color, outline/shadow, alignment and line spacing) with shrink-to-fit auto-sizing
+  - [x] Image and Video item (contain, cover and fill fit modes, cropping, loop, mute and volume)
+  - [x] Basic Shape item (rectangles, ellipses and lines)
+  - [x] Timer (countdown/count-up) and Digital Clock items
+- [x] **Templates**: Create and apply reusable slide templates that update styling while preserving text content, tagging decorative items so re-applying a template replaces them cleanly without duplication
+- [x] **Overlays**: Support reusable overlay canvases with an optional lock state so locked overlays survive "Clear Overlays"
+- [x] **Undo / Redo**: Implement consistent multi-step undo/redo history across all edits to shows, slides, items, projects, templates, overlays and stage layouts
 
 ---
 

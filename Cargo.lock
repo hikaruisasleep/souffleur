@@ -111,6 +111,7 @@ version = "0.1.0"
 dependencies = [
  "souffleur-control",
  "souffleur-core",
+ "souffleur-domain",
 ]
 
 [[package]]
@@ -120,6 +121,7 @@ dependencies = [
  "serde",
  "serde_json",
  "souffleur-core",
+ "souffleur-domain",
  "thiserror",
 ]
 
@@ -134,6 +136,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "souffleur-domain"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "souffleur-core",
+ "thiserror",
+]
+
+[[package]]
 name = "souffleur-harness"
 version = "0.1.0"
 dependencies = [
@@ -142,6 +154,7 @@ dependencies = [
  "souffleur-app",
  "souffleur-control",
  "souffleur-core",
+ "souffleur-domain",
 ]
 
 [[package]]

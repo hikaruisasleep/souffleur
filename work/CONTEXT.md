@@ -30,3 +30,4 @@ Each work unit records its `status:` in its `CONTEXT.md` frontmatter:
 | 3 | [portable-storage-interop](portable-storage-interop/CONTEXT.md) | verified | core-domain | Phase 2: Portable/local storage, atomic persistence, starter interop |
 | 4 | [operator-ui](operator-ui/CONTEXT.md) | verified | portable-storage-interop | Phase 7: `egui` operator workspaces and ergonomics |
 | 5 | [live-compositor-vulkan](live-compositor-vulkan/CONTEXT.md) | verified | operator-ui | Phase 4: 3-layer compositor and Vulkan multi-output renderer |
+| 6 | [media-audio-playback](media-audio-playback/CONTEXT.md) | verified | live-compositor-vulkan | Phase 5: Media library, off-thread thumbnails, live transport, audio playlists |

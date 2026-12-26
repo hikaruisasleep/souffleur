@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use souffleur_control::{
-    Command, ControlSurface, HistorySnapshot, LiveStateSnapshot, LocaleInfoSnapshot, Query,
-    QueryResponse, StatusSnapshot,
+    Command, ControlSurface, HistorySnapshot, LiveStateSnapshot, LocaleInfoSnapshot,
+    PlaybackSnapshot, Query, QueryResponse, StatusSnapshot,
 };
 use souffleur_core::ids::{GroupId, ItemId};
 use souffleur_domain::project::Project;
@@ -23,6 +23,7 @@ pub struct OperatorApp {
     last_event_seq: u64,
     pub status: Option<StatusSnapshot>,
     pub live_state: Option<LiveStateSnapshot>,
+    pub playback_state: Option<PlaybackSnapshot>,
     pub projects: Vec<Project>,
     pub shows: Vec<ShowSummary>,
     pub active_show: Option<Show>,
@@ -52,6 +53,7 @@ impl OperatorApp {
             last_event_seq: 0,
             status: None,
             live_state: None,
+            playback_state: None,
             projects: Vec::new(),
             shows: Vec::new(),
             active_show: None,
@@ -110,6 +112,9 @@ impl OperatorApp {
         }
         if let Ok(QueryResponse::LocaleInfo(l)) = self.surface.query(Query::GetLocaleInfo) {
             self.locale_info = Some(l);
+        }
+        if let Ok(QueryResponse::PlaybackState(pb)) = self.surface.query(Query::GetPlaybackState) {
+            self.playback_state = Some(pb);
         }
     }
 
@@ -268,6 +273,7 @@ impl OperatorApp {
                 &self.shows,
                 self.active_show.as_ref(),
                 self.live_state.as_ref(),
+                self.playback_state.as_ref(),
                 &self.played_items,
                 &mut pending_commands,
             ),

@@ -2,13 +2,15 @@
 
 use egui::{Color32, Pos2, Rect as EguiRect, Sense, Stroke, Vec2};
 use souffleur_control::{
-    Command, HistorySnapshot, LayerKind, LiveStateSnapshot, LocaleInfoSnapshot, StatusSnapshot,
+    Command, HistorySnapshot, LayerKind, LiveStateSnapshot, LocaleInfoSnapshot, PlaybackSnapshot,
+    StatusSnapshot,
 };
 use souffleur_core::ids::{ItemId, ShowId};
 use souffleur_domain::color::Rect;
 use souffleur_domain::item::SlideItemKind;
 use souffleur_domain::project::Project;
 use souffleur_domain::show::{Show, ShowSummary};
+use souffleur_media::transport::PlaybackState;
 
 /// Top-level operator workspaces.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -153,6 +155,7 @@ pub fn render_show_workspace(
     shows: &[ShowSummary],
     active_show: Option<&Show>,
     live_state: Option<&LiveStateSnapshot>,
+    playback_state: Option<&PlaybackSnapshot>,
     played_items: &[ItemId],
     commands: &mut Vec<Command>,
 ) {
@@ -267,6 +270,30 @@ pub fn render_show_workspace(
                     });
                 }
             });
+            if let Some(pb) = playback_state {
+                cols[2].separator();
+                cols[2].label(format!(
+                    "Audio: {:?} (vol {:.0}%)",
+                    pb.audio.state,
+                    pb.effective_audio_volume * 100.0
+                ));
+                cols[2].horizontal(|ui| {
+                    let is_playing = pb.audio.state == PlaybackState::Playing;
+                    let toggle_label = if is_playing {
+                        "Pause Audio"
+                    } else {
+                        "Play Audio"
+                    };
+                    if ui.button(toggle_label).clicked() {
+                        commands.push(Command::SetAudioPlayback {
+                            playing: !is_playing,
+                        });
+                    }
+                    if ui.button("Fade Stop").clicked() {
+                        commands.push(Command::StopAudio { fade_ms: 500 });
+                    }
+                });
+            }
         }
     });
 }

@@ -4,6 +4,7 @@ members = [
     "crates/souffleur-core",
     "crates/souffleur-domain",
     "crates/souffleur-storage",
+    "crates/souffleur-media",
     "crates/souffleur-control",
     "crates/souffleur-app",
     "crates/souffleur-ui",
@@ -22,6 +23,7 @@ license = "MIT OR Apache-2.0"
 ash = "0.38"
 egui = "0.31"
 eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow"] }
+image = "0.25.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -30,6 +32,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 souffleur-core = { path = "crates/souffleur-core" }
 souffleur-domain = { path = "crates/souffleur-domain" }
 souffleur-storage = { path = "crates/souffleur-storage" }
+souffleur-media = { path = "crates/souffleur-media" }
 souffleur-control = { path = "crates/souffleur-control" }
 souffleur-app = { path = "crates/souffleur-app" }
 souffleur-ui = { path = "crates/souffleur-ui" }

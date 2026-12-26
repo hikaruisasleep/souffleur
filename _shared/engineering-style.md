@@ -17,6 +17,7 @@ One home for Git workflow, runtime safety philosophy, verification gates, docume
 - **Multi-session WIP exception**: If a task spans multiple sessions and is not yet ready to pass the `dev` merge gate, keep committing to that same feature branch across sessions. Push it to `origin` only with explicit user authorization for a remote backup. Delete the branch and return to fresh branching from `dev` once merged.
 - **Commit discipline**:
   - Make atomic commits: one coherent, independently reviewable unit of work per commit, with no unrelated changes batched together.
+  - You may pause after completing any coherent unit of work that forms a valid commit bundle and create that commit before continuing to the next unit.
   - Every commit must have an imperative subject line plus a body explaining what changed and why (no subject-only commits).
   - Commit source files, metadata/sidecar files, and directly dependent assets together so each commit stays valid. If a shared asset or config is touched by two unrelated changes, split by concern or isolate the shared change first.
 - **Excluded files & pre-commit**:

@@ -104,7 +104,7 @@ Actionable checklist translating [_shared/MVP.md](_shared/MVP.md) into smaller, 
 
 ## 8. MVP Acceptance Verification (Definition of Done)
 
-Verify all six scenarios from [_shared/MVP.md](_shared/MVP.md) offline on Windows, macOS, and Linux, alongside release-mode soak/fuzz runs of fallback paths:
+Verify all seven scenarios from [_shared/MVP.md](_shared/MVP.md) offline on Windows, macOS, and Linux, alongside release-mode soak/fuzz runs of fallback paths:
 
 - [ ] **Scenario 1 — Pre-Service Preparation**: Create project with section headers, import plain-text lyrics, organize Verse/Chorus groups, build a repeating-Chorus layout, apply a template, attach looping video background and announcement overlay
 - [ ] **Scenario 2 — Dual-Destination Live Production**: Run full-screen projector output + transparent/alpha or NDI lower-third output in sync via keyboard stepping from the same slide data
@@ -112,3 +112,4 @@ Verify all six scenarios from [_shared/MVP.md](_shared/MVP.md) offline on Window
 - [ ] **Scenario 4 — Stage Confidence & Live Operator Cue**: Run Stage Layout (current slide, next slide, countdown timer, notes) and push a live operator message immediately
 - [ ] **Scenario 5 — Ad-Hoc Scripture Projection**: Import local Bible, search by reference (`"Psalm 23:1-3"`) and keyword, project live via scripture template, and save passage as a Show in the active Project
 - [ ] **Scenario 6 — Live Recovery & Safe Editing**: Lock live outputs, fix an upcoming slide typo, undo/redo an accidental deletion, unlock cleanly with zero disruption, and survive force-close + reopen with zero data corruption
+- [ ] **Scenario 7 — Agentic Coworking & Control-Surface Parity**: Drive slide stepping, layer clearing, show editing, scripture lookup/projection, stage messaging, and state queries through the typed control-surface API (headless/MCP seam) and verify operator UI and live outputs stay in lockstep

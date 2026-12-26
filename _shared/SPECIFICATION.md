@@ -247,6 +247,10 @@ Built-in local HTTP + real-time bidirectional servers (with mDNS/Bonjour discove
   - **OBS Studio** integration and native external presentation control (PowerPoint, Keynote, LibreOffice Impress).
   - **Spotify / Now Playing** integration for music metadata.
 
+### 4.3 Agentic Coworking & MCP Control Surface
+- **Command-First Control Surface**: The application is architected around a typed, serializable `Command` / `Query` / `Event` control-surface API (with machine-readable schema metadata) decoupled from the operator UI.
+- **MCP-Ready Workflows**: All core capabilities—live show and layer control, show/project/slide authoring, scripture lookup and projection, stage messaging, output lock, and state inspection—are accessible through this surface so Model Context Protocol (MCP) servers and agentic coworking assistants can collaborate with human operators safely and deterministically without UI scraping or duplicated logic.
+
 ---
 
 ## 5. Interoperability, Sync & AI Capabilities
@@ -285,4 +289,5 @@ Built-in local HTTP + real-time bidirectional servers (with mDNS/Bonjour discove
    - The operator UI must support both LTR and RTL reading directions using logical layout properties.
 7. **Cross-Platform Parity**: Full support for Windows, macOS, and Linux, isolating OS-specific windowing, media codecs, audio devices, GPU selection, and hardware capture drivers behind clean platform abstractions.
 8. **Hardware Acceleration & Diagnostics**: Support selectable GPU/hardware acceleration with startup-consistent compositor configuration, automatic GPU health diagnostics, and graceful software fallback when hardware acceleration is disabled or unavailable.
-9. **Testability**: Core domain logic (layout resolution, scripture reference parsing, chord transposition, importers/exporters, condition evaluation, timeline/timecode math, sync ledger/merge) must be cleanly isolated from UI and platform shells to allow fast, deterministic automated testing.
+9. **Testability**: Core domain logic (layout resolution, scripture reference parsing, chord transposition, importers/exporters, condition evaluation, timeline/timecode math, sync ledger/merge) must be cleanly isolated from UI and platform shells to allow fast, deterministic automated verification.
+10. **Agentic Coworking & Surface Controllability**: All state mutations, live controls, and state queries must be exposed through a clear, typed, serializable control-surface API decoupled from the operator UI so human operators and MCP-based agentic workflows operate on the exact same invariant-checked surface.

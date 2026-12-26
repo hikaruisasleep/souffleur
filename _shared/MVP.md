@@ -95,6 +95,11 @@ Support the core set of slide items needed for live events:
   - Export: Portable native show/project bundle (with optional media bundling) and PDF export.
 - **Localization Readiness**: Externalize all UI strings to a default locale dictionary with RTL-ready layout primitives from day one.
 
+### 2.10 Agentic Coworking & Control-Surface API (MCP-Ready)
+- **Command-First Control Surface**: Expose a clear, typed, serializable `Command` / `Query` / `Event` API (with discoverable schema metadata) decoupled from the operator UI, covering live show control, independent layer clearing, output lock, show/project/slide authoring, scripture lookup/projection, stage messaging, and live state inspection.
+- **UI & MCP Parity**: Route operator UI actions through this same control-surface API so MCP-based agentic coworking workflows can observe and drive the application cleanly without UI scraping or duplicated business logic.
+- **Headless / Local Transport Seam**: Provide a clean local transport seam over the control-surface API to ease MCP server integration and enable real-runtime end-to-end verification.
+
 ---
 
 ## 3. Explicitly Out of Scope for MVP (Deferred to Post-MVP)
@@ -108,7 +113,7 @@ To keep the MVP focused, fast to build, and rock-solid, the following features f
 | **Procedural Visuals & Drawing** | Built-in procedural effects library (aurora, rain, mesh gradients, etc.), Draw/live annotation tools (spotlight, pointer, zoom, paint, particles) |
 | **Audio Engineering** | Multichannel audio routing matrix, real-time DSP effects chain (EQ, compressor, limiter, reverb, sidechain, etc.), metronome, channel recording, Icecast, Now Playing export |
 | **Advanced Scripture & Calendar** | API-backed online Bible providers with caching, multi-version parallel Bible collections with versification offsets, per-translation-count templates (2–4 translations), Calendar view, recurring scheduled events, ICS sync |
-| **Automation & External Control** | Actions/triggers engine, global variables, emitters, MIDI, HID, OSC, WebSocket/REST API, LTC/MTC timecode, OBS / PowerPoint / Keynote remote control |
+| **Automation & External Control** | Actions/triggers engine, global variables, emitters, MIDI, HID, OSC, WebSocket/REST API, LTC/MTC timecode, OBS / PowerPoint / Keynote remote control (the core typed control-surface API & MCP-ready seam are in MVP) |
 | **Companion Apps** | Full Remote control app, Controller pad app, Output Stream web app (only basic Stage display is in MVP) |
 | **Ecosystem & Importers** | Legacy presentation importers (ProPresenter, PowerPoint `.pptx` native, EasyWorship, OpenLP, ChordPro, etc.), external content providers (Planning Center, ChurchApps, Canva, AmazingLife, OnStage), cloud sync (S3/ChurchApps) |
 | **Access Control & AI** | Operator Profiles/permissions, local/cloud Speech-to-Text, automatic spoken scripture detection, LLM assistant |
@@ -117,7 +122,7 @@ To keep the MVP focused, fast to build, and rock-solid, the following features f
 
 ## 4. MVP Acceptance Scenarios (Definition of Done)
 
-The MVP is complete when a real operator can execute all five scenarios offline on Windows, macOS, and Linux without crashes, visual glitches, or data loss:
+The MVP is complete when a real operator can execute all seven scenarios offline on Windows, macOS, and Linux without crashes, visual glitches, or data loss:
 
 1. **Pre-Service Preparation**:
    - Create a new Project with section headers, import lyrics from plain text into a Show, organize them into Verse/Chorus groups, create a custom Layout repeating the Chorus, apply a Template, and attach a looping video background and an announcement Overlay.
@@ -132,6 +137,8 @@ The MVP is complete when a real operator can execute all five scenarios offline 
    - Import a local Bible database, search for a verse range by reference (e.g., `"Psalm 23:1-3"`) and by keyword, project it live directly from the Scripture drawer using a scripture template, and save a passage as a Show in the active Project.
 6. **Live Recovery & Safe Editing**:
    - Lock live outputs during an active slide, fix a typo on an upcoming slide, undo/redo an accidental deletion, unlock outputs, and advance to the corrected slide with zero visible disruption to the audience. Force-close the application and reopen it to verify no saved show, project, or Bible database data is corrupted.
+7. **Agentic Coworking & Control-Surface Parity**:
+   - Drive slide stepping, layer clearing, show editing, scripture lookup/projection, stage messaging, and live state queries through the typed control-surface API (headless/MCP seam) and verify the operator UI and active live outputs stay in exact lockstep.
 
 ---
 

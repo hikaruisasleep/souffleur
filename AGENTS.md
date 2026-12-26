@@ -7,6 +7,7 @@ Cross-platform, offline-first live presentation and production software built in
 | Folder / File | What it holds |
 |---|---|
 | [CONTEXT.md](CONTEXT.md) | How work flows in this workspace (factory vs. product, checks, scripts) |
+| [BACKLOG.md](BACKLOG.md) | MVP checklist broken down into smaller, dependency-ordered targets |
 | [_shared/](_shared/CONTEXT.md) | Factory: stable specs, MVP scope, system invariants, and tech stack |
 | [work/](work/CONTEXT.md) | Product: active work units (unnumbered kebab-case records) + work-order tracker |
 | `_templates/` | Blank starters (`feature/`): new work is a copy, not a blank page |

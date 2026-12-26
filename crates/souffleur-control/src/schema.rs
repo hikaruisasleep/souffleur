@@ -169,6 +169,12 @@ pub fn build_schema_catalog() -> SchemaCatalog {
             json!({"type": "object", "required": ["show_id"]}),
         ),
         op(
+            "import_plain_text_lyrics",
+            OperationKind::Command,
+            "Import plain-text lyrics into a Show with automatic section/group detection.",
+            json!({"type": "object", "required": ["title", "category", "text"]}),
+        ),
+        op(
             "trigger_overlay",
             OperationKind::Command,
             "Activate an overlay on the Overlays layer.",

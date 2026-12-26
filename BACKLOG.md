@@ -40,12 +40,12 @@ This checklist translates [_shared/MVP.md](_shared/MVP.md) into small, dependenc
 
 ## 2. Portable Storage, Atomic Persistence and Starter Interop
 
-- [ ] **Data Separation**: Separate portable user data (shows, projects, Bible databases, templates, overlays, stage layouts and output styles) from machine-local state (window bounds, display assignments, thumbnails and caches)
-- [ ] **Crash-Safe Atomic Persistence**: Write to temporary files, flush/`fsync` and rename atomically for all user data writes, with autosave and corruption recovery
-- [ ] **Local Backups**: Support manual and automatic local backup creation and restore
-- [ ] **Plain-Text Lyrics Importer**: Import plain text into a Show with automatic section/group detection (Verse, Chorus, Bridge and similar labels)
-- [ ] **PDF Importer**: Import PDFs as standalone project items or slide images
-- [ ] **Portable Export**: Export shows and projects as portable native bundles (with optional media bundling) and as PDF
+- [x] **Data Separation**: Separate portable user data (shows, projects, Bible databases, templates, overlays, stage layouts and output styles) from machine-local state (window bounds, display assignments, thumbnails and caches)
+- [x] **Crash-Safe Atomic Persistence**: Write to temporary files, flush/`fsync` and rename atomically for all user data writes, with autosave and corruption recovery
+- [x] **Local Backups**: Support manual and automatic local backup creation and restore
+- [x] **Plain-Text Lyrics Importer**: Import plain text into a Show with automatic section/group detection (Verse, Chorus, Bridge and similar labels)
+- [x] **PDF Importer**: Import PDFs as standalone project items or slide images
+- [x] **Portable Export**: Export shows and projects as portable native bundles (with optional media bundling) and as PDF
 
 ---
 

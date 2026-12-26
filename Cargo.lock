@@ -112,6 +112,7 @@ dependencies = [
  "souffleur-control",
  "souffleur-core",
  "souffleur-domain",
+ "souffleur-storage",
 ]
 
 [[package]]
@@ -155,6 +156,18 @@ dependencies = [
  "souffleur-control",
  "souffleur-core",
  "souffleur-domain",
+ "souffleur-storage",
+]
+
+[[package]]
+name = "souffleur-storage"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "souffleur-core",
+ "souffleur-domain",
+ "thiserror",
 ]
 
 [[package]]

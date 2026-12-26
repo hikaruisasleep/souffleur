@@ -1,0 +1,13 @@
+[package]
+name = "souffleur-harness"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+souffleur-app.workspace = true
+souffleur-control.workspace = true
+souffleur-core.workspace = true

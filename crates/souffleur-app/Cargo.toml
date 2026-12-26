@@ -1,0 +1,10 @@
+[package]
+name = "souffleur-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+souffleur-control.workspace = true
+souffleur-core.workspace = true

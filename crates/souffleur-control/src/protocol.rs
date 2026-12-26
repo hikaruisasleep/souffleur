@@ -5,7 +5,13 @@ use thiserror::Error;
 
 use souffleur_core::clock::MonotonicInstant;
 use souffleur_core::i18n::{LocaleMetadata, TextDirection};
-use souffleur_core::ids::GroupId;
+use souffleur_core::ids::{
+    FolderId, GroupId, ItemId, LayoutId, OverlayId, ProjectId, ShowId, SlideId, TemplateId,
+};
+use souffleur_domain::overlay::Overlay;
+use souffleur_domain::project::{Project, ProjectItemKind};
+use souffleur_domain::show::{Show, ShowSummary};
+use souffleur_domain::template::Template;
 
 use crate::schema::SchemaCatalog;
 
@@ -23,22 +29,93 @@ pub enum LayerKind {
 }
 
 /// Typed mutating commands routed through [`crate::ControlSurface`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload", rename_all = "snake_case")]
 pub enum Command {
     Ping,
     NextSlide,
     PreviousSlide,
-    JumpToSlide { slide_index: usize },
-    JumpToGroup { group_id: GroupId },
-    ClearLayer { layer: LayerKind },
+    JumpToSlide {
+        slide_index: usize,
+    },
+    JumpToGroup {
+        group_id: GroupId,
+    },
+    ClearLayer {
+        layer: LayerKind,
+    },
     ClearAll,
-    SetOutputLock { locked: bool },
-    SendStageMessage { text: String, flash: bool },
+    SetOutputLock {
+        locked: bool,
+    },
+    SendStageMessage {
+        text: String,
+        flash: bool,
+    },
     ClearStageMessage,
-    SetLocale { locale_code: String },
+    SetLocale {
+        locale_code: String,
+    },
     Undo,
     Redo,
+    CreateFolder {
+        name: String,
+        parent_id: Option<FolderId>,
+    },
+    RenameFolder {
+        folder_id: FolderId,
+        name: String,
+    },
+    DeleteFolder {
+        folder_id: FolderId,
+    },
+    CreateProject {
+        name: String,
+        folder_id: Option<FolderId>,
+    },
+    AddProjectItem {
+        project_id: ProjectId,
+        item: ProjectItemKind,
+    },
+    CreateShow {
+        title: String,
+        category: String,
+    },
+    DuplicateShow {
+        show_id: ShowId,
+    },
+    DeleteShow {
+        show_id: ShowId,
+    },
+    UpdateSlideText {
+        show_id: ShowId,
+        group_id: GroupId,
+        slide_id: SlideId,
+        item_id: ItemId,
+        text: String,
+    },
+    UpsertTemplate {
+        template: Template,
+    },
+    ApplyTemplateToShow {
+        show_id: ShowId,
+        template_id: TemplateId,
+    },
+    UpsertOverlay {
+        overlay: Overlay,
+    },
+    TriggerOverlay {
+        overlay_id: OverlayId,
+    },
+    SetOverlayLocked {
+        overlay_id: OverlayId,
+        locked: bool,
+    },
+    ActivateShow {
+        show_id: ShowId,
+        layout_override: Option<LayoutId>,
+        project_item_id: Option<ItemId>,
+    },
 }
 
 /// Typed read-only queries routed through [`crate::ControlSurface`].
@@ -49,6 +126,11 @@ pub enum Query {
     GetLiveState,
     GetSchemaCatalog,
     GetLocaleInfo,
+    ListProjects,
+    ListShows { search: Option<String> },
+    GetShow { show_id: ShowId },
+    GetHistoryState,
+    GetPlayedItems,
 }
 
 /// Live state of an individual compositor/audio layer.
@@ -70,7 +152,10 @@ pub struct StageMessageState {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LiveStateSnapshot {
     pub output_locked: bool,
+    pub active_show_id: Option<ShowId>,
+    pub active_layout_id: Option<LayoutId>,
     pub current_slide_index: Option<usize>,
+    pub active_overlay_ids: Vec<OverlayId>,
     pub background: LayerLiveState,
     pub slide: LayerLiveState,
     pub overlays: LayerLiveState,
@@ -98,14 +183,28 @@ pub struct LocaleInfoSnapshot {
     pub available_locales: Vec<LocaleMetadata>,
 }
 
+/// Undo/redo history state snapshot.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistorySnapshot {
+    pub can_undo: bool,
+    pub can_redo: bool,
+    pub undo_len: usize,
+    pub redo_len: usize,
+}
+
 /// Typed response returned by [`crate::ControlSurface::query`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload", rename_all = "snake_case")]
 pub enum QueryResponse {
     Status(StatusSnapshot),
     LiveState(LiveStateSnapshot),
     SchemaCatalog(SchemaCatalog),
     LocaleInfo(LocaleInfoSnapshot),
+    Projects(Vec<Project>),
+    Shows(Vec<ShowSummary>),
+    Show(Show),
+    HistoryState(HistorySnapshot),
+    PlayedItems(Vec<ItemId>),
 }
 
 /// Monotonically sequenced event envelope emitted by the runtime.
@@ -137,6 +236,16 @@ pub enum Event {
     LocaleChanged {
         locale_code: String,
         direction: TextDirection,
+    },
+    DomainChanged {
+        label: String,
+    },
+    HistoryChanged {
+        can_undo: bool,
+        can_redo: bool,
+    },
+    OverlayTriggered {
+        overlay_id: OverlayId,
     },
 }
 

@@ -26,7 +26,7 @@ Each work unit records its `status:` in its `CONTEXT.md` frontmatter:
 | Order | Work Unit | Status | Depends On | Notes |
 |---:|---|---|---|---|
 | 1 | [foundation-workspace](foundation-workspace/CONTEXT.md) | verified | — | Phase 0: Cargo workspace, core invariants, clock, i18n, control-surface API |
-| 2 | [core-domain](core-domain/CONTEXT.md) | planned | foundation-workspace | Phase 1: Domain model and undo/redo |
+| 2 | [core-domain](core-domain/CONTEXT.md) | verified | foundation-workspace | Phase 1: Domain model and undo/redo |
 | 3 | [portable-storage-interop](portable-storage-interop/CONTEXT.md) | planned | core-domain | Phase 2: Portable/local storage, atomic persistence, starter interop |
 | 4 | [operator-ui](operator-ui/CONTEXT.md) | planned | portable-storage-interop | Phase 7: `egui` operator workspaces and ergonomics |
 | 5 | [live-compositor-vulkan](live-compositor-vulkan/CONTEXT.md) | planned | operator-ui | Phase 4: 3-layer compositor and Vulkan multi-output renderer |

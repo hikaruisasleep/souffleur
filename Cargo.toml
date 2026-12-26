@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/souffleur-core",
+    "crates/souffleur-domain",
     "crates/souffleur-control",
     "crates/souffleur-app",
     "crates/souffleur-harness",
@@ -20,5 +21,6 @@ thiserror = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 
 souffleur-core = { path = "crates/souffleur-core" }
+souffleur-domain = { path = "crates/souffleur-domain" }
 souffleur-control = { path = "crates/souffleur-control" }
 souffleur-app = { path = "crates/souffleur-app" }

@@ -14,7 +14,7 @@ use crate::surface::ControlSurface;
 pub const MAX_TRANSPORT_LINE_BYTES: usize = 1024 * 1024;
 
 /// Envelope for a single local transport request.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TransportRequest {
     pub id: String,
     #[serde(flatten)]
@@ -22,7 +22,7 @@ pub struct TransportRequest {
 }
 
 /// Request payload variants supported by [`LocalTransportDispatcher`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", content = "body", rename_all = "snake_case")]
 pub enum TransportRequestKind {
     Command(Command),

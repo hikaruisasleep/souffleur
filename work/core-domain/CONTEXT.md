@@ -2,7 +2,7 @@
 type: work-unit
 title: "Core Domain Model and Undo/Redo"
 description: "Implement pure Rust domain models for projects, shows, slide groups, layouts, slide items, templates, overlays, and undo/redo history."
-status: planned
+status: verified
 ---
 
 # core-domain — domain model and undo history
@@ -27,7 +27,11 @@ Do NOT load: unrelated `work/` folders or full `_shared/SPECIFICATION.md` unless
 
 ## Outputs
 - `design.md` (design notes and decisions for this unit)
-- Target Rust crates, modules and harnesses: `crates/souffleur-domain/` (to be designed)
+- Target Rust crates, modules and harnesses:
+  - `crates/souffleur-domain/`
+  - `crates/souffleur-control/` (domain commands, queries, events)
+  - `crates/souffleur-app/` (domain document, undo/redo, active show/overlay state)
+  - `crates/souffleur-harness/tests/domain_harness.rs`
 
 ## Check
-Phase 1 domain invariants, undo/redo round-trips, and control-surface integration harnesses pass in debug and release builds.
+`cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo build`, `cargo build --release`, `cargo test`, `cargo test --release`, and `python -I _tools/links.py` all pass with zero errors, and `check.md` starts with `pass`.

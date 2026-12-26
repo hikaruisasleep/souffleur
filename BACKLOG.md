@@ -9,11 +9,13 @@ Actionable checklist translating [_shared/MVP.md](_shared/MVP.md) into smaller, 
 
 ## 0. Foundation & Workspace Architecture
 
-- [ ] Define Cargo workspace layout and crate boundaries (pure Rust domain crates isolated from `egui`, graphics APIs, and OS shells) and document in [_shared/stack.md](_shared/stack.md)
+- [ ] Define Cargo workspace layout and crate boundaries (pure Rust domain crates, control-surface API crate, and MCP adapter seam isolated from `egui`, graphics APIs, and OS shells) and document in [_shared/stack.md](_shared/stack.md)
 - [ ] Scaffold compiling Cargo workspace (`cargo build`, `cargo clippy --all-targets --all-features`, `cargo fmt --check`)
+- [ ] Design and scaffold the **Agentic Coworking Control-Surface API**: typed, serializable `Command` / `Query` / `Event` protocol (with schema metadata) that both `egui` and MCP-based workflows call to inspect state and control the application surface
 - [ ] Implement runtime invariant helpers (aggressive debug/dev assertions paired with safe, explicit release fallbacks)
 - [ ] Implement shared monotonic clock abstraction for cross-output transition and timer synchronization
 - [ ] Implement localization (`i18n`) dictionary loader with default-locale fallback and RTL-ready layout primitives
+- [ ] Provide a headless/local transport seam over the control-surface API to ease MCP server integration and serve as a real-runtime end-to-end verification harness
 
 ---
 
@@ -88,6 +90,7 @@ Actionable checklist translating [_shared/MVP.md](_shared/MVP.md) into smaller, 
 
 ## 7. `egui` Operator Workspaces & Ergonomics
 
+- [ ] **Control-Surface Binding**: Route all operator workspace mutations and live triggers through the typed control-surface API so `egui` and MCP-based coworking workflows stay in lockstep
 - [ ] **Show Workspace (Live Control)**: Project list, active show slide grid/list with group colors, layout selector, live multi-output preview, independent layer clear bar, and media/audio transport controls
 - [ ] **Edit Workspace (Visual Canvas)**: WYSIWYG editor for slides, templates, and overlays with item selection, drag/resize, snaplines, and style inspector
 - [ ] **Reflow / Text Edit Workspace**: Fast plain-text editing to paste, split, merge, and group lyrics and slides

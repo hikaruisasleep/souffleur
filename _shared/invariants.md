@@ -27,6 +27,7 @@ Default to [MVP.md](MVP.md) unless explicitly asked for a post-MVP feature, whil
    - **Output Lock ("Live Prepare")** must freeze live outputs while allowing non-destructive navigation and editing, then push updates cleanly on unlock.
    - **Undo / Redo** must work consistently across all content edits (shows, slides, items, projects, templates, overlays, stage layouts).
 10. **Localization & RTL Readiness**: Externalize all user-facing strings into locale dictionaries (with fallback to a default locale) and use logical layout properties (RTL-ready) from day one.
+11. **Agentic Coworking & Control-Surface API**: Scaffold the application command-first so every operator action and state query (live control, layer clearing, show/project editing, scripture lookup/projection, stage messaging, output lock, and state inspection) flows through a typed, serializable control-surface API (`Command` / `Query` / `Event`) decoupled from `egui`. Both the operator UI and MCP-based coworking workflows must drive this same API so MCP tools can be layered cleanly without UI scraping or duplicated logic.
 
 ## Core Domain Model (Quick Reference)
 

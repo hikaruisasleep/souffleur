@@ -7,6 +7,7 @@ One home for the locked-in implementation stack, architectural boundaries, and C
 - **Language / Runtime**: Rust (Cargo workspace — layout TBD once scaffolded)
 - **Operator-Facing UI**: `egui`
   - Keep `egui` strictly decoupled from pure Rust domain crates and from the live display render loop so UI work never stalls frame-critical audience or stage presentation.
+  - Drive all mutations and live operations through a typed, serializable control-surface API (`Command` / `Query` / `Event`) so `egui` and MCP-based agentic coworking workflows share the exact same surface.
 - **Viewer-Facing & Stage-Facing Live Displays**:
   - **Primary backend**: Vulkan
   - **Planned fallback**: Direct3D 12

@@ -90,15 +90,15 @@ This checklist translates [_shared/MVP.md](_shared/MVP.md) into small, dependenc
 
 ## 7. `egui` Operator Workspaces and Ergonomics
 
-- [ ] **Control-Surface Binding**: Route all operator workspace mutations and live triggers through the typed control-surface API so `egui` and MCP-based coworking workflows stay in lockstep
-- [ ] **Show Workspace (Live Control)**: Build project list, active show slide grid/list with group colors, layout selector, live multi-output preview, independent layer clear bar and media/audio transport controls
-- [ ] **Edit Workspace (Visual Canvas)**: Build WYSIWYG editor for slides, templates and overlays with item selection, drag/resize, snaplines and style inspector
-- [ ] **Reflow / Text Edit Workspace**: Build fast plain-text editor to paste, split, merge and group lyrics and slides
-- [ ] **Stage Workspace**: Configure Stage Layouts and send live stage messages
-- [ ] **Settings Workspace**: Build General (language and data folder), Outputs/Displays, Output Styles and basic UI Themes settings
-- [ ] **Persistent Asset Drawer**: Build collapsible drawer with tabs for Shows, Media, Overlays, Audio, Scripture, Timers and Templates, with drag-and-drop onto slides, layouts and projects
-- [ ] **Global Quick Search**: Build keyboard-accessible search to jump to any show, scripture reference or media item immediately
-- [ ] **Keyboard Navigation and IME Safety**: Support arrow/spacebar slide stepping, group-shortcut jumping and layer-clear hotkeys — strictly suppressed while typing in text inputs or composing IME text
+- [x] **Control-Surface Binding**: Route all operator workspace mutations and live triggers through the typed control-surface API so `egui` and MCP-based coworking workflows stay in lockstep
+- [x] **Show Workspace (Live Control)**: Build project list, active show slide grid/list with group colors, layout selector, live multi-output preview, independent layer clear bar and media/audio transport controls
+- [x] **Edit Workspace (Visual Canvas)**: Build WYSIWYG editor for slides, templates and overlays with item selection, drag/resize, snaplines and style inspector
+- [x] **Reflow / Text Edit Workspace**: Build fast plain-text editor to paste, split, merge and group lyrics and slides
+- [x] **Stage Workspace**: Configure Stage Layouts and send live stage messages
+- [x] **Settings Workspace**: Build General (language and data folder), Outputs/Displays, Output Styles and basic UI Themes settings
+- [x] **Persistent Asset Drawer**: Build collapsible drawer with tabs for Shows, Media, Overlays, Audio, Scripture, Timers and Templates, with drag-and-drop onto slides, layouts and projects
+- [x] **Global Quick Search**: Build keyboard-accessible search to jump to any show, scripture reference or media item immediately
+- [x] **Keyboard Navigation and IME Safety**: Support arrow/spacebar slide stepping, group-shortcut jumping and layer-clear hotkeys — strictly suppressed while typing in text inputs or composing IME text
 
 ---
 

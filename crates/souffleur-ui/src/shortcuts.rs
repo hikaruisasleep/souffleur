@@ -37,7 +37,7 @@ pub enum ShortcutKey {
 /// Action produced by routing a keyboard shortcut.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ShortcutAction {
-    Execute(Command),
+    Execute(Box<Command>),
     ToggleQuickSearch,
 }
 
@@ -61,33 +61,35 @@ impl KeyboardRouter {
 
         match key {
             ShortcutKey::ArrowRight | ShortcutKey::Space => {
-                Some(ShortcutAction::Execute(Command::NextSlide))
+                Some(ShortcutAction::Execute(Box::new(Command::NextSlide)))
             }
-            ShortcutKey::ArrowLeft => Some(ShortcutAction::Execute(Command::PreviousSlide)),
-            ShortcutKey::Escape => Some(ShortcutAction::Execute(Command::ClearAll)),
-            ShortcutKey::F1 => Some(ShortcutAction::Execute(Command::ClearLayer {
+            ShortcutKey::ArrowLeft => {
+                Some(ShortcutAction::Execute(Box::new(Command::PreviousSlide)))
+            }
+            ShortcutKey::Escape => Some(ShortcutAction::Execute(Box::new(Command::ClearAll))),
+            ShortcutKey::F1 => Some(ShortcutAction::Execute(Box::new(Command::ClearLayer {
                 layer: LayerKind::Background,
-            })),
-            ShortcutKey::F2 => Some(ShortcutAction::Execute(Command::ClearLayer {
+            }))),
+            ShortcutKey::F2 => Some(ShortcutAction::Execute(Box::new(Command::ClearLayer {
                 layer: LayerKind::Slide,
-            })),
-            ShortcutKey::F3 => Some(ShortcutAction::Execute(Command::ClearLayer {
+            }))),
+            ShortcutKey::F3 => Some(ShortcutAction::Execute(Box::new(Command::ClearLayer {
                 layer: LayerKind::Overlays,
-            })),
-            ShortcutKey::F4 => Some(ShortcutAction::Execute(Command::ClearLayer {
+            }))),
+            ShortcutKey::F4 => Some(ShortcutAction::Execute(Box::new(Command::ClearLayer {
                 layer: LayerKind::Audio,
-            })),
+            }))),
             ShortcutKey::GroupChar(ch) => {
                 let target = ch.to_ascii_uppercase();
                 group_shortcuts
                     .iter()
                     .find(|(sc, _)| sc.to_ascii_uppercase() == target)
                     .map(|(_, gid)| {
-                        ShortcutAction::Execute(Command::JumpToGroup { group_id: *gid })
+                        ShortcutAction::Execute(Box::new(Command::JumpToGroup { group_id: *gid }))
                     })
             }
-            ShortcutKey::CtrlZ => Some(ShortcutAction::Execute(Command::Undo)),
-            ShortcutKey::CtrlY => Some(ShortcutAction::Execute(Command::Redo)),
+            ShortcutKey::CtrlZ => Some(ShortcutAction::Execute(Box::new(Command::Undo))),
+            ShortcutKey::CtrlY => Some(ShortcutAction::Execute(Box::new(Command::Redo))),
             ShortcutKey::CtrlK => Some(ShortcutAction::ToggleQuickSearch),
         }
     }

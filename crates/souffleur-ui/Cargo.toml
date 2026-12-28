@@ -8,9 +8,12 @@ license.workspace = true
 [dependencies]
 eframe.workspace = true
 egui.workspace = true
+image.workspace = true
 souffleur-app.workspace = true
+souffleur-compositor.workspace = true
 souffleur-control.workspace = true
 souffleur-core.workspace = true
 souffleur-domain.workspace = true
 souffleur-media.workspace = true
+souffleur-render-vk.workspace = true
 souffleur-storage.workspace = true

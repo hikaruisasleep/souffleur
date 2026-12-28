@@ -25,7 +25,7 @@ pub struct TransportRequest {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", content = "body", rename_all = "snake_case")]
 pub enum TransportRequestKind {
-    Command(Command),
+    Command(Box<Command>),
     Query(Query),
     PollEvents { after_seq: u64 },
 }
@@ -95,7 +95,7 @@ impl LocalTransportDispatcher {
 
         let id = req.id;
         let response = match req.kind {
-            TransportRequestKind::Command(cmd) => match surface.execute(cmd) {
+            TransportRequestKind::Command(cmd) => match surface.execute(*cmd) {
                 Ok(events) => match serde_json::to_value(events) {
                     Ok(v) => TransportResponse::success(id, v),
                     Err(err) => TransportResponse::failure(

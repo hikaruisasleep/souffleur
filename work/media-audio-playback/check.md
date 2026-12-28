@@ -1,4 +1,4 @@
-fail: media/audio state-machine harnesses pass, but folder browsing/thumbnails are not wired into the UI and no real video/image/audio decoding or audio device output exists.
+fail: media/audio folder scanning, off-thread thumbnails, and transport controls are wired into the Asset Drawer and Show workspace, but real hardware video/audio decoders and speaker output remain incomplete.
 
-- Exists: `crates/souffleur-media` (folder scanning, off-thread PNG thumbnail generator, monotonic `MediaTransportState` and `AudioPlayerState` with fade envelopes) and `AppRuntime` transport commands.
-- Missing: wiring media/audio folder browsing and thumbnails into the UI Asset Drawer, real video/image frame decoding into the live compositor, and real audio decoding/device playback (e.g. WASAPI).
+- Verified (`media_audio_harness` + `vertical_slice_harness`): folder scanning, off-thread PNG thumbnail generation into `local_root/thumbnails`, and monotonic transport/playlist/fade-out state wired into `AppRuntime` and `souffleur-ui`.
+- Remaining: real video frame decoding (e.g. Media Foundation) and real audio decoding/device output (e.g. WASAPI).

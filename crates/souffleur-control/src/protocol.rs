@@ -3,17 +3,24 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use souffleur_compositor::compositor::ComposedFrame;
+use souffleur_compositor::output::OutputConfig;
 use souffleur_core::clock::MonotonicInstant;
 use souffleur_core::i18n::{LocaleMetadata, TextDirection};
 use souffleur_core::ids::{
     FolderId, GroupId, ItemId, LayoutId, OverlayId, ProjectId, ShowId, SlideId, TemplateId,
 };
+use souffleur_domain::color::ColorRgba;
+use souffleur_domain::item::SlideItem;
 use souffleur_domain::overlay::Overlay;
 use souffleur_domain::project::{Project, ProjectItemKind};
 use souffleur_domain::show::{Show, ShowSummary};
+use souffleur_domain::stage::StageLayout;
 use souffleur_domain::template::Template;
 use souffleur_media::audio::{AudioPlayerState, AudioPlaylist};
 use souffleur_media::transport::{MediaLayerTarget, MediaTransportState, PlaybackState};
+use souffleur_storage::backup::BackupManifest;
+use souffleur_storage::store::RecoveryReport;
 
 use crate::schema::SchemaCatalog;
 
@@ -172,10 +179,95 @@ pub enum Command {
         muted: bool,
     },
     TickPlayback,
+    RenameProject {
+        project_id: ProjectId,
+        name: String,
+    },
+    DeleteProject {
+        project_id: ProjectId,
+    },
+    RemoveProjectItem {
+        project_id: ProjectId,
+        item_id: ItemId,
+    },
+    ReorderProjectItem {
+        project_id: ProjectId,
+        from_index: usize,
+        to_index: usize,
+    },
+    SelectLayout {
+        show_id: ShowId,
+        layout_id: LayoutId,
+    },
+    CreateLayout {
+        show_id: ShowId,
+        name: String,
+        group_ids: Vec<GroupId>,
+    },
+    AddSlideItem {
+        show_id: ShowId,
+        group_id: GroupId,
+        slide_id: SlideId,
+        item: SlideItem,
+    },
+    UpdateSlideItem {
+        show_id: ShowId,
+        group_id: GroupId,
+        slide_id: SlideId,
+        item: SlideItem,
+    },
+    RemoveSlideItem {
+        show_id: ShowId,
+        group_id: GroupId,
+        slide_id: SlideId,
+        item_id: ItemId,
+    },
+    UpdateSlideNotes {
+        show_id: ShowId,
+        group_id: GroupId,
+        slide_id: SlideId,
+        notes: String,
+    },
+    ReplaceShowFromReflow {
+        show_id: ShowId,
+        title: String,
+        category: String,
+        text: String,
+    },
+    SetBackgroundColor {
+        color: ColorRgba,
+        label: String,
+    },
+    DeactivateOverlay {
+        overlay_id: OverlayId,
+    },
+    UpsertStageLayout {
+        layout: StageLayout,
+    },
+    StartCountdownTimer {
+        duration_secs: u64,
+    },
+    StopCountdownTimer,
+    CreateBackup {
+        label: String,
+    },
+    RestoreBackup {
+        filename: String,
+    },
+    ExportShowPdf {
+        show_id: ShowId,
+        path: String,
+    },
+    ExportPortableBundle {
+        dest_dir: String,
+        show_ids: Vec<ShowId>,
+        project_ids: Vec<ProjectId>,
+        bundle_media: bool,
+    },
 }
 
 /// Typed read-only queries routed through [`crate::ControlSurface`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload", rename_all = "snake_case")]
 pub enum Query {
     GetStatus,
@@ -188,6 +280,13 @@ pub enum Query {
     GetHistoryState,
     GetPlayedItems,
     GetPlaybackState,
+    ListTemplates,
+    ListOverlays,
+    ListStageLayouts,
+    GetStageSnapshot,
+    ComposeOutputFrame { output: Box<OutputConfig> },
+    ListBackups,
+    GetStorageInfo,
 }
 
 /// Live state of an individual compositor/audio layer.
@@ -258,6 +357,27 @@ pub struct PlaybackSnapshot {
     pub effective_audio_volume: f32,
 }
 
+/// Live stage confidence snapshot (current/next slide, notes, countdown timer, message).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StageLiveSnapshot {
+    pub current_slide_text: String,
+    pub next_slide_text: String,
+    pub current_group_name: String,
+    pub next_group_name: String,
+    pub slide_notes: String,
+    pub timer_remaining_secs: Option<u64>,
+    pub stage_message: Option<StageMessageState>,
+}
+
+/// Storage roots and startup crash-recovery report.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageInfoSnapshot {
+    pub persistent_enabled: bool,
+    pub portable_root: Option<String>,
+    pub local_root: Option<String>,
+    pub recovery_report: Option<RecoveryReport>,
+}
+
 /// Typed response returned by [`crate::ControlSurface::query`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload", rename_all = "snake_case")]
@@ -272,6 +392,13 @@ pub enum QueryResponse {
     HistoryState(HistorySnapshot),
     PlayedItems(Vec<ItemId>),
     PlaybackState(PlaybackSnapshot),
+    Templates(Vec<Template>),
+    Overlays(Vec<Overlay>),
+    StageLayouts(Vec<StageLayout>),
+    StageSnapshot(StageLiveSnapshot),
+    ComposedFrame(ComposedFrame),
+    Backups(Vec<BackupManifest>),
+    StorageInfo(StorageInfoSnapshot),
 }
 
 /// Monotonically sequenced event envelope emitted by the runtime.

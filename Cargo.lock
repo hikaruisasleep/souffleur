@@ -2371,6 +2371,7 @@ dependencies = [
 name = "souffleur-app"
 version = "0.1.0"
 dependencies = [
+ "souffleur-compositor",
  "souffleur-control",
  "souffleur-core",
  "souffleur-domain",
@@ -2394,9 +2395,11 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "souffleur-compositor",
  "souffleur-core",
  "souffleur-domain",
  "souffleur-media",
+ "souffleur-storage",
  "thiserror 2.0.24",
 ]
 
@@ -2476,11 +2479,14 @@ version = "0.1.0"
 dependencies = [
  "eframe",
  "egui",
+ "image",
  "souffleur-app",
+ "souffleur-compositor",
  "souffleur-control",
  "souffleur-core",
  "souffleur-domain",
  "souffleur-media",
+ "souffleur-render-vk",
  "souffleur-storage",
 ]
 

@@ -40,12 +40,12 @@ This checklist translates [_shared/MVP.md](_shared/MVP.md) into small, dependenc
 
 ## 2. Portable Storage, Atomic Persistence and Starter Interop
 
-- [ ] **Data Separation**: Separate portable user data (shows, projects, Bible databases, templates, overlays, stage layouts and output styles) from machine-local state (window bounds, display assignments, thumbnails and caches)
-- [ ] **Crash-Safe Atomic Persistence**: Write to temporary files, flush/`fsync` and rename atomically for all user data writes, with autosave and corruption recovery
-- [ ] **Local Backups**: Support manual and automatic local backup creation and restore
+- [x] **Data Separation**: Separate portable user data (shows, projects, Bible databases, templates, overlays, stage layouts and output styles) from machine-local state (window bounds, display assignments, thumbnails and caches)
+- [x] **Crash-Safe Atomic Persistence**: Write to temporary files, flush/`fsync` and rename atomically for all user data writes, with autosave and corruption recovery
+- [x] **Local Backups**: Support manual and automatic local backup creation and restore
 - [x] **Plain-Text Lyrics Importer**: Import plain text into a Show with automatic section/group detection (Verse, Chorus, Bridge and similar labels)
 - [ ] **PDF Importer**: Import PDFs as standalone project items or slide images
-- [ ] **Portable Export**: Export shows and projects as portable native bundles (with optional media bundling) and as PDF
+- [x] **Portable Export**: Export shows and projects as portable native bundles (with optional media bundling) and as PDF
 
 ---
 
@@ -63,10 +63,10 @@ This checklist translates [_shared/MVP.md](_shared/MVP.md) into small, dependenc
 ## 4. Live Compositor, Vulkan Renderer and Multi-Output
 
 - [ ] **Renderer Abstraction**: Define backend-agnostic live renderer traits so Vulkan is the primary backend and Direct3D 12 can be added cleanly as a fallback without leaking API types into domain or UI code
-- [ ] **3-Layer Compositor**: Independently trigger, transition and clear Background/Media, Slide and Overlays layers (plus Clear All and Clear Audio)
-- [ ] **Transition Engine**: Implement Cut, Crossfade/Dissolve and basic Slide/Scale transitions with configurable per-layer duration synchronized to the monotonic clock
-- [ ] **Output Styles**: Support per-output overrides for enabled layers, resolution and aspect ratio, cropping, background fit, max visible lines, template override and first/last/all-slide metadata rendering
-- [ ] **Output Lock ("Live Prepare")**: Freeze active outputs while navigating or editing ahead, then unlock and push updates cleanly without audience disruption
+- [x] **3-Layer Compositor**: Independently trigger, transition and clear Background/Media, Slide and Overlays layers (plus Clear All and Clear Audio)
+- [x] **Transition Engine**: Implement Cut, Crossfade/Dissolve and basic Slide/Scale transitions with configurable per-layer duration synchronized to the monotonic clock
+- [x] **Output Styles**: Support per-output overrides for enabled layers, resolution and aspect ratio, cropping, background fit, max visible lines, template override and first/last/all-slide metadata rendering
+- [x] **Output Lock ("Live Prepare")**: Freeze active outputs while navigating or editing ahead, then unlock and push updates cleanly without audience disruption
 - [ ] **Physical Display Outputs**: Support multi-monitor output windows with exact bounds, DPI-aware positioning, monitor identification overlay and always-on-top control
 - [ ] **Broadcast Production Output**: Implement at least one broadcast-ready output — transparent/alpha-channel output (key/fill or capture into OBS, vMix or ATEM) or NDI output
 
@@ -90,15 +90,15 @@ This checklist translates [_shared/MVP.md](_shared/MVP.md) into small, dependenc
 
 ## 7. `egui` Operator Workspaces and Ergonomics
 
-- [ ] **Control-Surface Binding**: Route all operator workspace mutations and live triggers through the typed control-surface API so `egui` and MCP-based coworking workflows stay in lockstep
-- [ ] **Show Workspace (Live Control)**: Build project list, active show slide grid/list with group colors, layout selector, live multi-output preview, independent layer clear bar and media/audio transport controls
-- [ ] **Edit Workspace (Visual Canvas)**: Build WYSIWYG editor for slides, templates and overlays with item selection, drag/resize, snaplines and style inspector
-- [ ] **Reflow / Text Edit Workspace**: Build fast plain-text editor to paste, split, merge and group lyrics and slides
-- [ ] **Stage Workspace**: Configure Stage Layouts and send live stage messages
-- [ ] **Settings Workspace**: Build General (language and data folder), Outputs/Displays, Output Styles and basic UI Themes settings
+- [x] **Control-Surface Binding**: Route all operator workspace mutations and live triggers through the typed control-surface API so `egui` and MCP-based coworking workflows stay in lockstep
+- [x] **Show Workspace (Live Control)**: Build project list, active show slide grid/list with group colors, layout selector, live multi-output preview, independent layer clear bar and media/audio transport controls
+- [x] **Edit Workspace (Visual Canvas)**: Build WYSIWYG editor for slides, templates and overlays with item selection, drag/resize, snaplines and style inspector
+- [x] **Reflow / Text Edit Workspace**: Build fast plain-text editor to paste, split, merge and group lyrics and slides
+- [x] **Stage Workspace**: Configure Stage Layouts and send live stage messages
+- [x] **Settings Workspace**: Build General (language and data folder), Outputs/Displays, Output Styles and basic UI Themes settings
 - [ ] **Persistent Asset Drawer**: Build collapsible drawer with tabs for Shows, Media, Overlays, Audio, Scripture, Timers and Templates, with drag-and-drop onto slides, layouts and projects
 - [ ] **Global Quick Search**: Build keyboard-accessible search to jump to any show, scripture reference or media item immediately
-- [ ] **Keyboard Navigation and IME Safety**: Support arrow/spacebar slide stepping, group-shortcut jumping and layer-clear hotkeys — strictly suppressed while typing in text inputs or composing IME text
+- [x] **Keyboard Navigation and IME Safety**: Support arrow/spacebar slide stepping, group-shortcut jumping and layer-clear hotkeys — strictly suppressed while typing in text inputs or composing IME text
 
 ---
 

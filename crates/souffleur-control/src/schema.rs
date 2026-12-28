@@ -211,6 +211,30 @@ pub fn build_schema_catalog() -> SchemaCatalog {
             json!({"type": "null"}),
         ),
         op(
+            "compose_output_frame",
+            OperationKind::Query,
+            "Compose a live 3-layer frame for an OutputConfig at the current monotonic instant.",
+            json!({"type": "object", "required": ["output"]}),
+        ),
+        op(
+            "get_stage_snapshot",
+            OperationKind::Query,
+            "Retrieve live stage confidence state (current/next slide, notes, countdown timer, message).",
+            json!({"type": "null"}),
+        ),
+        op(
+            "create_backup",
+            OperationKind::Command,
+            "Create a manual atomic local backup of the current portable document.",
+            json!({"type": "object", "required": ["label"]}),
+        ),
+        op(
+            "restore_backup",
+            OperationKind::Command,
+            "Restore a local backup by filename and persist atomically.",
+            json!({"type": "object", "required": ["filename"]}),
+        ),
+        op(
             "trigger_overlay",
             OperationKind::Command,
             "Activate an overlay on the Overlays layer.",

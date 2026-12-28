@@ -172,9 +172,7 @@ fn detect_section_header(line: &str) -> Option<String> {
             let rest_trimmed = rest.trim();
             if !rest_trimmed.is_empty()
                 && rest_trimmed.len() <= 6
-                && rest_trimmed
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '#')
+                && rest_trimmed.chars().all(|c| c.is_ascii_digit() || c == '#')
             {
                 return Some(inner.to_string());
             }

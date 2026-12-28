@@ -8,7 +8,9 @@ license.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+souffleur-compositor.workspace = true
 souffleur-core.workspace = true
 souffleur-domain.workspace = true
 souffleur-media.workspace = true
+souffleur-storage.workspace = true
 thiserror.workspace = true

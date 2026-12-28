@@ -290,14 +290,23 @@ pub fn render_show_workspace(
 
                             let is_live =
                                 live_state.and_then(|s| s.current_slide_index) == Some(idx);
-                            let card_size = Vec2::new(144.0, 81.0);
-                            let (rect, resp) = ui.allocate_exact_size(card_size, Sense::click());
+                            let aspect = audience_frame
+                                .filter(|f| f.width > 0 && f.height > 0)
+                                .map(|f| f.width as f32 / f.height as f32)
+                                .unwrap_or(16.0 / 9.0);
+                            let card_w = 192.0_f32;
+                            let card_h = (card_w / aspect).clamp(64.0, 180.0);
+                            let (rect, resp) =
+                                ui.allocate_exact_size(Vec2::new(card_w, card_h), Sense::click());
                             render_slide_thumbnail(
-                                ui.painter(),
+                                ui,
                                 rect,
                                 &rs.slide,
                                 rs.group_color,
                                 is_live,
+                                textures,
+                                timer_remaining_secs,
+                                wall_clock,
                             );
                             if resp.clicked() {
                                 commands.push(Command::JumpToSlide { slide_index: idx });

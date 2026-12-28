@@ -4,12 +4,13 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use egui::text::LayoutJob;
 use egui::{
-    Align2, Color32, ColorImage, FontId, Pos2, Rect as EguiRect, Stroke, TextureHandle, Vec2,
+    Align, Align2, Color32, ColorImage, FontId, Pos2, Rect as EguiRect, Stroke, TextureHandle, Vec2,
 };
 use souffleur_compositor::compositor::ComposedFrame;
 use souffleur_control::StageLiveSnapshot;
-use souffleur_core::i18n::{LogicalAlignment, PhysicalAlignment, TextDirection};
+use souffleur_core::i18n::{PhysicalAlignment, TextDirection};
 use souffleur_domain::color::ColorRgba;
 use souffleur_domain::item::{ShapeKind, SlideItemKind};
 use souffleur_domain::show::Slide;
@@ -44,6 +45,52 @@ fn load_image_texture(ctx: &egui::Context, path: &str) -> Option<TextureHandle> 
 fn to_color32(c: ColorRgba, alpha_scale: f32) -> Color32 {
     let a = ((f32::from(c.a) * alpha_scale.clamp(0.0, 1.0)).round() as i32).clamp(0, 255) as u8;
     Color32::from_rgba_unmultiplied(c.r, c.g, c.b, a)
+}
+
+/// Lays out wrapped rich text within `item_rect` at proportional `font_px` scale.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_wrapped_rich_text(
+    painter: &egui::Painter,
+    ctx: &egui::Context,
+    item_rect: EguiRect,
+    text: &str,
+    font_px: f32,
+    color: Color32,
+    alignment: PhysicalAlignment,
+    shadow: Option<(Vec2, Color32)>,
+) {
+    let halign = match alignment {
+        PhysicalAlignment::Left => Align::LEFT,
+        PhysicalAlignment::Center => Align::Center,
+        PhysicalAlignment::Right => Align::RIGHT,
+    };
+    let max_width = (item_rect.width() - 4.0).max(8.0);
+    let mut job = LayoutJob::simple(
+        text.to_string(),
+        FontId::proportional(font_px.max(3.0)),
+        color,
+        max_width,
+    );
+    job.halign = halign;
+    let galley = ctx.fonts(|f| f.layout_job(job));
+    let anchor_x = match alignment {
+        PhysicalAlignment::Left => item_rect.left() + 2.0,
+        PhysicalAlignment::Center => item_rect.center().x,
+        PhysicalAlignment::Right => item_rect.right() - 2.0,
+    };
+    let pos = Pos2::new(anchor_x, item_rect.center().y - galley.size().y * 0.5);
+    if let Some((offset, shadow_color)) = shadow {
+        let mut shadow_job = LayoutJob::simple(
+            text.to_string(),
+            FontId::proportional(font_px.max(3.0)),
+            shadow_color,
+            max_width,
+        );
+        shadow_job.halign = halign;
+        let shadow_galley = ctx.fonts(|f| f.layout_job(shadow_job));
+        painter.galley(pos + offset, shadow_galley, shadow_color);
+    }
+    painter.galley(pos, galley, color);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -129,28 +176,23 @@ fn draw_slide_items(
             }
             SlideItemKind::RichText(rt) => {
                 let eff = rt.compute_effective_font_size(item.bounds.width, item.bounds.height);
-                let font_px = (eff * sy * scale_factor).max(7.0);
-                let (align, anchor_x) = match rt.style.alignment.resolve(TextDirection::Ltr) {
-                    PhysicalAlignment::Left => (Align2::LEFT_CENTER, item_rect.left() + 6.0),
-                    PhysicalAlignment::Center => (Align2::CENTER_CENTER, item_rect.center().x),
-                    PhysicalAlignment::Right => (Align2::RIGHT_CENTER, item_rect.right() - 6.0),
-                };
-                let pos = Pos2::new(anchor_x, item_rect.center().y);
-                if let Some(shadow) = rt.style.shadow {
-                    painter.text(
-                        pos + Vec2::new(shadow.offset_x * sx, shadow.offset_y * sy),
-                        align,
-                        &rt.text,
-                        FontId::proportional(font_px),
-                        to_color32(shadow.color, item_alpha),
-                    );
-                }
-                painter.text(
-                    pos,
-                    align,
+                let font_px = (eff * sy * scale_factor).max(3.0);
+                let phys_align = rt.style.alignment.resolve(TextDirection::Ltr);
+                let shadow = rt.style.shadow.map(|s| {
+                    (
+                        Vec2::new(s.offset_x * sx, s.offset_y * sy),
+                        to_color32(s.color, item_alpha),
+                    )
+                });
+                paint_wrapped_rich_text(
+                    painter,
+                    ctx,
+                    item_rect,
                     &rt.text,
-                    FontId::proportional(font_px),
+                    font_px,
                     to_color32(rt.style.color, item_alpha),
+                    phys_align,
+                    shadow,
                 );
             }
             SlideItemKind::Timer(timer) => {
@@ -159,7 +201,7 @@ fn draw_slide_items(
                     souffleur_domain::item::TimerMode::CountUp => 0,
                 });
                 let label = format!("{:02}:{:02}", secs / 60, secs % 60);
-                let font_px = (timer.style.font_size * sy * scale_factor).max(8.0);
+                let font_px = (timer.style.font_size * sy * scale_factor).max(3.0);
                 painter.text(
                     item_rect.center(),
                     Align2::CENTER_CENTER,
@@ -336,15 +378,33 @@ fn draw_background(
     }
 }
 
-/// Renders a crisp 16:9 miniature slide card for the Show slide grid.
+/// Renders a clipped miniature slide card using the exact same proportional scale and item
+/// layout as the live output compositor.
+#[allow(clippy::too_many_arguments)]
 pub fn render_slide_thumbnail(
-    painter: &egui::Painter,
+    ui: &mut egui::Ui,
     rect: EguiRect,
     slide: &Slide,
     accent: ColorRgba,
     is_live: bool,
+    textures: &mut TextureCache,
+    timer_remaining_secs: Option<u64>,
+    wall_clock: &str,
 ) {
+    let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 4.0, Color32::from_rgb(15, 23, 42));
+    draw_slide_items(
+        &painter,
+        ui.ctx(),
+        rect,
+        slide,
+        1.0,
+        0.0,
+        1.0,
+        textures,
+        timer_remaining_secs,
+        wall_clock,
+    );
     let border_color = if is_live {
         Color32::from_rgb(250, 204, 21)
     } else {
@@ -356,41 +416,6 @@ pub fn render_slide_thumbnail(
         Stroke::new(if is_live { 2.5 } else { 1.2 }, border_color),
         egui::StrokeKind::Inside,
     );
-
-    let sx = rect.width() / 1920.0;
-    let sy = rect.height() / 1080.0;
-    for item in &slide.items {
-        let ir = EguiRect::from_min_size(
-            Pos2::new(
-                rect.left() + item.bounds.x * sx,
-                rect.top() + item.bounds.y * sy,
-            ),
-            Vec2::new(
-                (item.bounds.width * sx).max(2.0),
-                (item.bounds.height * sy).max(2.0),
-            ),
-        );
-        match &item.kind {
-            SlideItemKind::Shape(s) => {
-                painter.rect_filled(ir, 2.0, to_color32(s.fill, item.opacity));
-            }
-            SlideItemKind::RichText(rt) => {
-                let align = match rt.style.alignment {
-                    LogicalAlignment::Start => Align2::LEFT_CENTER,
-                    LogicalAlignment::Center => Align2::CENTER_CENTER,
-                    LogicalAlignment::End => Align2::RIGHT_CENTER,
-                };
-                painter.text(
-                    ir.center(),
-                    align,
-                    &rt.text,
-                    FontId::proportional(11.0_f32.min(rect.height() * 0.16)),
-                    to_color32(rt.style.color, item.opacity),
-                );
-            }
-            _ => {}
-        }
-    }
 }
 
 /// Renders the Stage Confidence display (current slide, next slide, notes, countdown timer, clock, cue).

@@ -1,10 +1,4 @@
-pass
+fail: compositor/renderer library harnesses pass, but LiveCompositor and VulkanLiveRenderer are disconnected from AppRuntime/souffleur-ui and lack real swapchain/multi-monitor/broadcast outputs.
 
-Phase 4 (`live-compositor-vulkan`) passed all verification gates on Windows (`rustc 1.87.0`):
-
-- `cargo fmt --check`: passed
-- `cargo clippy --all-targets --all-features -- -D warnings`: passed (0 warnings, covering both `vulkan` and `d3d12` features)
-- `cargo build` and `cargo build --release`: passed
-- `cargo test` (debug): 4/4 `compositor_harness` + 4/4 `ui_harness` + 5/5 `storage_harness` + 5/5 `domain_harness` + 3/3 `foundation_harness` passed
-- `cargo test --release`: 4/4 `compositor_harness` + 4/4 `ui_harness` + 5/5 `storage_harness` + 5/5 `domain_harness` + 4/4 `foundation_harness` passed
-- `python -I _tools/links.py`: 0 broken links
+- Exists: `crates/souffleur-compositor` (`LiveCompositor`, `OutputStyle`, `evaluate_transition`, `LiveRenderer` trait) and `crates/souffleur-render-vk` (CPU RGBA8 framebuffer compositing + `ash` loader probe + `d3d12` stub).
+- Missing: wiring `LiveCompositor` into `AppRuntime` and `souffleur-ui`, real Vulkan swapchain presentation, real Windows monitor enumeration, physical multi-monitor output windows, and broadcast alpha/NDI output capture.

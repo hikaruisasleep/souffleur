@@ -2,7 +2,7 @@
 type: work-unit
 title: "Media and Audio Playback"
 description: "Browse local media and audio folders with off-thread thumbnails, live video/image transport, and audio playlists with smooth fade-out."
-status: verified
+status: implementing
 ---
 
 # media-audio-playback — media library and audio playlists

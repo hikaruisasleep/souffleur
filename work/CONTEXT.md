@@ -27,7 +27,7 @@ Each work unit records its `status:` in its `CONTEXT.md` frontmatter:
 |---:|---|---|---|---|
 | 1 | [foundation-workspace](foundation-workspace/CONTEXT.md) | verified | — | Phase 0: Cargo workspace, core invariants, clock, i18n, control-surface API |
 | 2 | [core-domain](core-domain/CONTEXT.md) | verified | foundation-workspace | Phase 1: Domain model and undo/redo |
-| 3 | [portable-storage-interop](portable-storage-interop/CONTEXT.md) | verified | core-domain | Phase 2: Portable/local storage, atomic persistence, starter interop |
-| 4 | [operator-ui](operator-ui/CONTEXT.md) | verified | portable-storage-interop | Phase 7: `egui` operator workspaces and ergonomics |
-| 5 | [live-compositor-vulkan](live-compositor-vulkan/CONTEXT.md) | verified | operator-ui | Phase 4: 3-layer compositor and Vulkan multi-output renderer |
-| 6 | [media-audio-playback](media-audio-playback/CONTEXT.md) | verified | live-compositor-vulkan | Phase 5: Media library, off-thread thumbnails, live transport, audio playlists |
+| 3 | [portable-storage-interop](portable-storage-interop/CONTEXT.md) | implementing | core-domain | Phase 2: Portable/local storage, atomic persistence, starter interop |
+| 4 | [operator-ui](operator-ui/CONTEXT.md) | implementing | portable-storage-interop | Phase 7: `egui` operator workspaces and ergonomics |
+| 5 | [live-compositor-vulkan](live-compositor-vulkan/CONTEXT.md) | implementing | operator-ui | Phase 4: 3-layer compositor and Vulkan multi-output renderer |
+| 6 | [media-audio-playback](media-audio-playback/CONTEXT.md) | implementing | live-compositor-vulkan | Phase 5: Media library, off-thread thumbnails, live transport, audio playlists |

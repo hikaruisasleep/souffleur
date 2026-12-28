@@ -1,9 +1,9 @@
 //! Edit (Visual WYSIWYG Canvas) workspace: slide picker, pointer drag/resize with snaplines,
 //! item creation/deletion, and RichText/Shape style inspector.
 
-use egui::{Align2, Color32, FontId, Pos2, Rect as EguiRect, Sense, Stroke, Vec2};
+use egui::{Color32, Pos2, Rect as EguiRect, Sense, Stroke, Vec2};
 use souffleur_control::Command;
-use souffleur_core::i18n::LogicalAlignment;
+use souffleur_core::i18n::{LogicalAlignment, TextDirection};
 use souffleur_core::ids::{ItemId, SlideId, TimerId};
 use souffleur_domain::color::{ColorRgba, Rect};
 use souffleur_domain::item::{
@@ -12,6 +12,7 @@ use souffleur_domain::item::{
 };
 use souffleur_domain::show::Show;
 
+use crate::canvas::paint_wrapped_rich_text;
 use crate::workspaces::compute_snap;
 
 #[derive(Default)]
@@ -215,12 +216,18 @@ pub fn render_edit_workspace(
                 );
             }
             if let SlideItemKind::RichText(rt) = &item.kind {
-                painter.text(
-                    item_rect.center(),
-                    Align2::CENTER_CENTER,
+                let eff = rt.compute_effective_font_size(item.bounds.width, item.bounds.height);
+                let font_px = (eff * sy).max(3.0);
+                let phys_align = rt.style.alignment.resolve(TextDirection::Ltr);
+                paint_wrapped_rich_text(
+                    &painter,
+                    cols[1].ctx(),
+                    item_rect,
                     &rt.text,
-                    FontId::proportional((rt.style.font_size * sy).max(8.0)),
+                    font_px,
                     Color32::from_rgb(rt.style.color.r, rt.style.color.g, rt.style.color.b),
+                    phys_align,
+                    None,
                 );
             }
             painter.rect_stroke(

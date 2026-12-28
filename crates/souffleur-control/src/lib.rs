@@ -9,7 +9,7 @@ pub mod transport;
 pub use protocol::{
     Command, ControlError, Event, EventEnvelope, HistorySnapshot, LayerKind, LayerLiveState,
     LiveStateSnapshot, LocaleInfoSnapshot, PlaybackSnapshot, Query, QueryResponse,
-    StageMessageState, StatusSnapshot, PROTOCOL_VERSION,
+    StageLiveSnapshot, StageMessageState, StatusSnapshot, StorageInfoSnapshot, PROTOCOL_VERSION,
 };
 pub use schema::{build_schema_catalog, OperationKind, OperationSchema, SchemaCatalog};
 pub use surface::ControlSurface;

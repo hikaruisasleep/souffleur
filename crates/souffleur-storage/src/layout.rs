@@ -24,6 +24,19 @@ impl StoragePaths {
         }
     }
 
+    /// Returns the default OS-separated portable and machine-local storage roots.
+    pub fn default_app_paths() -> Self {
+        let portable_root = std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .map(|p| p.join("souffleur").join("portable"))
+            .unwrap_or_else(|| PathBuf::from("souffleur_data").join("portable"));
+        let local_root = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .map(|p| p.join("souffleur").join("local"))
+            .unwrap_or_else(|| PathBuf::from("souffleur_data").join("local"));
+        Self::new(portable_root, local_root)
+    }
+
     /// Ensures all portable and machine-local subdirectories exist.
     pub fn ensure_directories(&self) -> Result<(), StorageError> {
         for sub in [

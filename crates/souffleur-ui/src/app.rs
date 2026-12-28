@@ -1,21 +1,38 @@
-//! `OperatorApp` binding `egui` workspaces to [`souffleur_control::ControlSurface`].
+//! `OperatorApp` binding `egui` workspaces and multi-window live outputs to
+//! [`souffleur_control::ControlSurface`].
 
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use souffleur_compositor::compositor::ComposedFrame;
+use souffleur_compositor::output::{MonitorBounds, MonitorInfo, OutputConfig, OutputTargetKind};
+use souffleur_compositor::style::OutputStyle;
 use souffleur_control::{
     Command, ControlSurface, HistorySnapshot, LiveStateSnapshot, LocaleInfoSnapshot,
-    PlaybackSnapshot, Query, QueryResponse, StatusSnapshot,
+    PlaybackSnapshot, Query, QueryResponse, StageLiveSnapshot, StatusSnapshot, StorageInfoSnapshot,
 };
-use souffleur_core::ids::{GroupId, ItemId};
+use souffleur_core::ids::{GroupId, ItemId, OutputId};
+use souffleur_domain::overlay::Overlay;
 use souffleur_domain::project::Project;
 use souffleur_domain::show::{Show, ShowSummary};
+use souffleur_domain::template::Template;
+use souffleur_media::transport::PlaybackState;
+use souffleur_render_vk::monitors::enumerate_windows_monitors;
+use souffleur_storage::backup::BackupManifest;
 
+use crate::canvas::{render_composed_frame, render_stage_confidence_view, TextureCache};
+use crate::drawer::{render_asset_drawer, DrawerState};
 use crate::shortcuts::{InputGuardState, KeyboardRouter, ShortcutAction, ShortcutKey};
 use crate::workspaces::{
-    render_asset_drawer, render_edit_workspace, render_history_controls, render_quick_search_modal,
-    render_reflow_workspace, render_settings_workspace, render_show_workspace,
-    render_stage_workspace, DrawerTab, QuickSearchState, UiTheme, WorkspaceTab,
+    render_history_controls, render_quick_search_modal, DrawerTab, QuickSearchState, UiTheme,
+    WorkspaceTab,
 };
+use crate::ws_edit::{render_edit_workspace, EditWorkspaceState};
+use crate::ws_reflow::render_reflow_workspace;
+use crate::ws_settings::{render_settings_workspace, SettingsWorkspaceState};
+use crate::ws_show::{render_show_workspace, ShowWorkspaceState};
+use crate::ws_stage::render_stage_workspace;
 
 /// Main `egui` operator application state synchronized with [`ControlSurface`].
 pub struct OperatorApp {
@@ -27,15 +44,33 @@ pub struct OperatorApp {
     pub projects: Vec<Project>,
     pub shows: Vec<ShowSummary>,
     pub active_show: Option<Show>,
+    pub templates: Vec<Template>,
+    pub overlays: Vec<Overlay>,
     pub history: Option<HistorySnapshot>,
     pub played_items: Vec<ItemId>,
     pub locale_info: Option<LocaleInfoSnapshot>,
+    pub stage_snapshot: Option<StageLiveSnapshot>,
+    pub storage_info: Option<StorageInfoSnapshot>,
+    pub backups: Vec<BackupManifest>,
+    pub monitors: Vec<MonitorInfo>,
+    pub audience_output: OutputConfig,
+    pub broadcast_output: OutputConfig,
+    pub audience_frame: Option<ComposedFrame>,
+    pub broadcast_frame: Option<ComposedFrame>,
+    pub audience_window_open: bool,
+    pub broadcast_window_open: bool,
+    pub stage_window_open: bool,
+    /// Disabled in headless harnesses where secondary OS viewports cannot spawn.
+    pub enable_secondary_viewports: bool,
     pub active_tab: WorkspaceTab,
     pub drawer_open: bool,
     pub drawer_tab: DrawerTab,
+    pub drawer_state: DrawerState,
+    pub show_ws: ShowWorkspaceState,
+    pub edit_ws: EditWorkspaceState,
+    pub settings_ws: SettingsWorkspaceState,
     pub theme: UiTheme,
     pub quick_search: QuickSearchState,
-    pub selected_item_id: Option<ItemId>,
     pub reflow_title: String,
     pub reflow_category: String,
     pub reflow_text: String,
@@ -43,11 +78,53 @@ pub struct OperatorApp {
     pub stage_message_flash: bool,
     pub ime_composing: bool,
     pub last_error: Option<String>,
+    textures: TextureCache,
 }
 
 impl OperatorApp {
     /// Creates an [`OperatorApp`] bound to `surface` and loads initial state.
     pub fn new(surface: Arc<dyn ControlSurface>) -> Self {
+        let monitors = enumerate_windows_monitors();
+        let target_monitor = monitors
+            .iter()
+            .find(|m| !m.primary)
+            .or_else(|| monitors.first())
+            .cloned()
+            .unwrap_or(MonitorInfo {
+                name: "DISPLAY1".to_string(),
+                primary: true,
+                bounds: MonitorBounds {
+                    x: 0,
+                    y: 0,
+                    width: 1920,
+                    height: 1080,
+                    dpi_scale: 1.0,
+                },
+            });
+
+        let audience_output = OutputConfig {
+            id: OutputId::new(),
+            name: "Main Projector".to_string(),
+            enabled: true,
+            style: OutputStyle::fullscreen_projector("Main Projector"),
+            target: OutputTargetKind::PhysicalDisplay {
+                monitor_name: target_monitor.name.clone(),
+                bounds: target_monitor.bounds,
+                always_on_top: false,
+                identify_overlay: false,
+            },
+        };
+        let broadcast_output = OutputConfig {
+            id: OutputId::new(),
+            name: "Broadcast Lower-Third".to_string(),
+            enabled: true,
+            style: OutputStyle::broadcast_lower_third("Broadcast Lower-Third"),
+            target: OutputTargetKind::BroadcastAlpha {
+                key_fill: true,
+                premultiplied_alpha: false,
+            },
+        };
+
         let mut app = Self {
             surface,
             last_event_seq: 0,
@@ -57,15 +134,32 @@ impl OperatorApp {
             projects: Vec::new(),
             shows: Vec::new(),
             active_show: None,
+            templates: Vec::new(),
+            overlays: Vec::new(),
             history: None,
             played_items: Vec::new(),
             locale_info: None,
+            stage_snapshot: None,
+            storage_info: None,
+            backups: Vec::new(),
+            monitors,
+            audience_output,
+            broadcast_output,
+            audience_frame: None,
+            broadcast_frame: None,
+            audience_window_open: false,
+            broadcast_window_open: false,
+            stage_window_open: false,
+            enable_secondary_viewports: false,
             active_tab: WorkspaceTab::Show,
             drawer_open: true,
             drawer_tab: DrawerTab::Shows,
+            drawer_state: DrawerState::default(),
+            show_ws: ShowWorkspaceState::default(),
+            edit_ws: EditWorkspaceState::default(),
+            settings_ws: SettingsWorkspaceState::default(),
             theme: UiTheme::Dark,
             quick_search: QuickSearchState::default(),
-            selected_item_id: None,
             reflow_title: "New Song".to_string(),
             reflow_category: "Worship".to_string(),
             reflow_text: "[Verse 1]\nLine one\n\n[Chorus]\nRefrain".to_string(),
@@ -73,6 +167,7 @@ impl OperatorApp {
             stage_message_flash: false,
             ime_composing: false,
             last_error: None,
+            textures: TextureCache::default(),
         };
         app.refresh_from_surface();
         app
@@ -104,6 +199,12 @@ impl OperatorApp {
         if let Ok(QueryResponse::Shows(s)) = self.surface.query(Query::ListShows { search: None }) {
             self.shows = s;
         }
+        if let Ok(QueryResponse::Templates(t)) = self.surface.query(Query::ListTemplates) {
+            self.templates = t;
+        }
+        if let Ok(QueryResponse::Overlays(o)) = self.surface.query(Query::ListOverlays) {
+            self.overlays = o;
+        }
         if let Ok(QueryResponse::HistoryState(h)) = self.surface.query(Query::GetHistoryState) {
             self.history = Some(h);
         }
@@ -115,6 +216,29 @@ impl OperatorApp {
         }
         if let Ok(QueryResponse::PlaybackState(pb)) = self.surface.query(Query::GetPlaybackState) {
             self.playback_state = Some(pb);
+        }
+        if let Ok(QueryResponse::StageSnapshot(st)) = self.surface.query(Query::GetStageSnapshot) {
+            self.stage_snapshot = Some(st);
+        }
+        if let Ok(QueryResponse::StorageInfo(si)) = self.surface.query(Query::GetStorageInfo) {
+            self.storage_info = Some(si);
+        }
+        if let Ok(QueryResponse::Backups(b)) = self.surface.query(Query::ListBackups) {
+            self.backups = b;
+        }
+        self.refresh_composed_frames();
+    }
+
+    fn refresh_composed_frames(&mut self) {
+        if let Ok(QueryResponse::ComposedFrame(f)) = self.surface.query(Query::ComposeOutputFrame {
+            output: Box::new(self.audience_output.clone()),
+        }) {
+            self.audience_frame = Some(f);
+        }
+        if let Ok(QueryResponse::ComposedFrame(f)) = self.surface.query(Query::ComposeOutputFrame {
+            output: Box::new(self.broadcast_output.clone()),
+        }) {
+            self.broadcast_frame = Some(f);
         }
     }
 
@@ -151,7 +275,7 @@ impl OperatorApp {
 
         match KeyboardRouter::route(key, guard, &group_shortcuts) {
             Some(ShortcutAction::Execute(cmd)) => {
-                self.dispatch(cmd);
+                self.dispatch(*cmd);
                 true
             }
             Some(ShortcutAction::ToggleQuickSearch) => {
@@ -162,11 +286,24 @@ impl OperatorApp {
         }
     }
 
-    /// Renders the complete operator UI for one `egui` frame.
+    fn thumb_cache_dir(&self) -> PathBuf {
+        self.storage_info
+            .as_ref()
+            .and_then(|s| s.local_root.as_ref())
+            .map(|p| PathBuf::from(p).join("thumbnails"))
+            .unwrap_or_else(|| std::env::temp_dir().join("souffleur_thumbnails"))
+    }
+
+    /// Renders the complete operator UI (and optional secondary live output windows) for one frame.
     pub fn render_ui(&mut self, ctx: &egui::Context) {
         self.theme.apply_to_egui(ctx);
-        let text_focused = ctx.wants_keyboard_input();
+        let _ = self.surface.execute(Command::TickPlayback);
+        self.refresh_composed_frames();
+        if let Ok(QueryResponse::StageSnapshot(st)) = self.surface.query(Query::GetStageSnapshot) {
+            self.stage_snapshot = Some(st);
+        }
 
+        let text_focused = ctx.wants_keyboard_input();
         let mut detected_keys: Vec<ShortcutKey> = Vec::new();
         ctx.input(|i| {
             for event in &i.events {
@@ -214,15 +351,46 @@ impl OperatorApp {
             if i.modifiers.ctrl && i.key_pressed(egui::Key::Y) {
                 detected_keys.push(ShortcutKey::CtrlY);
             }
+            if !i.modifiers.ctrl && !i.modifiers.alt && !i.modifiers.command {
+                for (key, ch) in [
+                    (egui::Key::V, 'V'),
+                    (egui::Key::C, 'C'),
+                    (egui::Key::B, 'B'),
+                    (egui::Key::P, 'P'),
+                    (egui::Key::I, 'I'),
+                    (egui::Key::O, 'O'),
+                    (egui::Key::T, 'T'),
+                ] {
+                    if i.key_pressed(key) {
+                        detected_keys.push(ShortcutKey::GroupChar(ch));
+                    }
+                }
+            }
         });
         for key in detected_keys {
             self.handle_shortcut(key, text_focused);
         }
 
+        let now_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let wall_clock = format!(
+            "{:02}:{:02}:{:02}",
+            (now_secs / 3600) % 24,
+            (now_secs / 60) % 60,
+            now_secs % 60
+        );
+        let flash_on = (now_secs % 2) == 0;
+        let timer_remaining = self
+            .stage_snapshot
+            .as_ref()
+            .and_then(|s| s.timer_remaining_secs);
+
         let mut pending_commands: Vec<Command> = Vec::new();
 
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.heading("souffleur");
                 ui.separator();
                 for tab in WorkspaceTab::ALL {
@@ -238,6 +406,10 @@ impl OperatorApp {
                 if ui.button("Quick Search (Ctrl+K)").clicked() {
                     self.quick_search.open = !self.quick_search.open;
                 }
+                ui.separator();
+                ui.toggle_value(&mut self.audience_window_open, "Audience Output");
+                ui.toggle_value(&mut self.broadcast_window_open, "Broadcast Output");
+                ui.toggle_value(&mut self.stage_window_open, "Stage Output");
                 let drawer_label = if self.drawer_open {
                     "Hide Drawer"
                 } else {
@@ -253,14 +425,22 @@ impl OperatorApp {
         });
 
         if self.drawer_open {
+            let cache_dir = self.thumb_cache_dir();
             egui::TopBottomPanel::bottom("asset_drawer")
                 .resizable(true)
-                .default_height(150.0)
+                .default_height(175.0)
                 .show(ctx, |ui| {
                     render_asset_drawer(
                         ui,
                         &mut self.drawer_tab,
+                        &mut self.drawer_state,
                         &self.shows,
+                        self.active_show.as_ref(),
+                        &self.overlays,
+                        &self.templates,
+                        self.live_state.as_ref(),
+                        cache_dir,
+                        &mut self.textures,
                         &mut pending_commands,
                     );
                 });
@@ -269,36 +449,59 @@ impl OperatorApp {
         egui::CentralPanel::default().show(ctx, |ui| match self.active_tab {
             WorkspaceTab::Show => render_show_workspace(
                 ui,
+                &mut self.show_ws,
                 &self.projects,
                 &self.shows,
                 self.active_show.as_ref(),
                 self.live_state.as_ref(),
                 self.playback_state.as_ref(),
                 &self.played_items,
+                self.audience_frame.as_ref(),
+                self.broadcast_frame.as_ref(),
+                timer_remaining,
+                &wall_clock,
+                &mut self.textures,
                 &mut pending_commands,
             ),
-            WorkspaceTab::Edit => {
-                render_edit_workspace(ui, self.active_show.as_ref(), &mut self.selected_item_id)
-            }
+            WorkspaceTab::Edit => render_edit_workspace(
+                ui,
+                &mut self.edit_ws,
+                self.active_show.as_ref(),
+                &mut pending_commands,
+            ),
             WorkspaceTab::Reflow => render_reflow_workspace(
                 ui,
                 &mut self.reflow_title,
                 &mut self.reflow_category,
                 &mut self.reflow_text,
+                self.active_show.as_ref(),
                 &mut pending_commands,
             ),
             WorkspaceTab::Stage => render_stage_workspace(
                 ui,
-                self.live_state.as_ref(),
+                self.stage_snapshot.as_ref(),
                 &mut self.stage_message_input,
                 &mut self.stage_message_flash,
+                &mut self.stage_window_open,
+                &wall_clock,
+                flash_on,
                 &mut pending_commands,
             ),
             WorkspaceTab::Settings => render_settings_workspace(
                 ui,
+                &mut self.settings_ws,
                 &mut self.theme,
                 self.locale_info.as_ref(),
                 self.status.as_ref(),
+                self.storage_info.as_ref(),
+                &self.backups,
+                &self.monitors,
+                &mut self.audience_output,
+                &mut self.broadcast_output,
+                &mut self.audience_window_open,
+                &mut self.broadcast_window_open,
+                &mut self.stage_window_open,
+                self.active_show.as_ref(),
                 &mut pending_commands,
             ),
         });
@@ -312,6 +515,134 @@ impl OperatorApp {
 
         for cmd in pending_commands {
             self.dispatch(cmd);
+        }
+
+        if self.enable_secondary_viewports {
+            self.render_secondary_viewports(ctx, timer_remaining, &wall_clock, flash_on);
+        }
+
+        let animating = self
+            .audience_frame
+            .as_ref()
+            .and_then(|f| f.slide.as_ref())
+            .is_some_and(|s| s.transform.progress < 1.0)
+            || timer_remaining.is_some()
+            || self
+                .playback_state
+                .as_ref()
+                .is_some_and(|p| p.audio.state == PlaybackState::Playing);
+        if animating
+            || self.audience_window_open
+            || self.broadcast_window_open
+            || self.stage_window_open
+        {
+            ctx.request_repaint_after(Duration::from_millis(33));
+        }
+    }
+
+    fn render_secondary_viewports(
+        &mut self,
+        ctx: &egui::Context,
+        timer_remaining: Option<u64>,
+        wall_clock: &str,
+        flash_on: bool,
+    ) {
+        if self.audience_window_open {
+            let mut open = true;
+            let frame_opt = self.audience_frame.clone();
+            ctx.show_viewport_immediate(
+                egui::ViewportId::from_hash_of("souffleur_audience_output"),
+                egui::ViewportBuilder::default()
+                    .with_title("souffleur — Audience Output")
+                    .with_inner_size([960.0, 540.0]),
+                |ctx, _class| {
+                    if ctx.input(|i| i.viewport().close_requested()) {
+                        open = false;
+                    }
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(ctx, |ui| {
+                            let rect = ui.max_rect();
+                            if let Some(frame) = &frame_opt {
+                                render_composed_frame(
+                                    ui,
+                                    rect,
+                                    frame,
+                                    &mut self.textures,
+                                    false,
+                                    timer_remaining,
+                                    wall_clock,
+                                );
+                            }
+                        });
+                },
+            );
+            if !open {
+                self.audience_window_open = false;
+            }
+        }
+
+        if self.broadcast_window_open {
+            let mut open = true;
+            let frame_opt = self.broadcast_frame.clone();
+            ctx.show_viewport_immediate(
+                egui::ViewportId::from_hash_of("souffleur_broadcast_output"),
+                egui::ViewportBuilder::default()
+                    .with_title("souffleur — Broadcast Lower-Third (Alpha)")
+                    .with_inner_size([960.0, 540.0])
+                    .with_transparent(true),
+                |ctx, _class| {
+                    if ctx.input(|i| i.viewport().close_requested()) {
+                        open = false;
+                    }
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(ctx, |ui| {
+                            let rect = ui.max_rect();
+                            if let Some(frame) = &frame_opt {
+                                render_composed_frame(
+                                    ui,
+                                    rect,
+                                    frame,
+                                    &mut self.textures,
+                                    true,
+                                    timer_remaining,
+                                    wall_clock,
+                                );
+                            }
+                        });
+                },
+            );
+            if !open {
+                self.broadcast_window_open = false;
+            }
+        }
+
+        if self.stage_window_open {
+            let mut open = true;
+            let stage_opt = self.stage_snapshot.clone();
+            ctx.show_viewport_immediate(
+                egui::ViewportId::from_hash_of("souffleur_stage_output"),
+                egui::ViewportBuilder::default()
+                    .with_title("souffleur — Stage Confidence Display")
+                    .with_inner_size([960.0, 540.0]),
+                |ctx, _class| {
+                    if ctx.input(|i| i.viewport().close_requested()) {
+                        open = false;
+                    }
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(ctx, |ui| {
+                            let rect = ui.max_rect();
+                            if let Some(stage) = &stage_opt {
+                                render_stage_confidence_view(ui, rect, stage, wall_clock, flash_on);
+                            }
+                        });
+                },
+            );
+            if !open {
+                self.stage_window_open = false;
+            }
         }
     }
 }

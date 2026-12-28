@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+souffleur-compositor.workspace = true
 souffleur-control.workspace = true
 souffleur-core.workspace = true
 souffleur-domain.workspace = true

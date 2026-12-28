@@ -2,6 +2,7 @@
 
 use std::fs;
 
+use serde::{Deserialize, Serialize};
 use souffleur_domain::workspace::DomainDocument;
 
 use crate::atomic::{atomic_write_bytes, atomic_write_json, read_json_validated};
@@ -9,7 +10,8 @@ use crate::layout::{MachineLocalState, StoragePaths};
 use crate::StorageError;
 
 /// Indicates which source supplied the loaded [`DomainDocument`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "source", content = "detail", rename_all = "snake_case")]
 pub enum RecoverySource {
     Primary,
     Autosave,
@@ -19,7 +21,7 @@ pub enum RecoverySource {
 }
 
 /// Diagnostic report produced by [`StorageStore::load_document_with_recovery`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecoveryReport {
     pub source: RecoverySource,
     pub warnings: Vec<String>,

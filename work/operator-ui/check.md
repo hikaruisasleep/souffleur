@@ -1,10 +1,4 @@
-pass
+fail: headless egui frame harnesses pass, but desktop workspaces are incomplete stubs without live previews, WYSIWYG editing, working drawer tabs, or GroupChar shortcuts.
 
-Phase 7 (`operator-ui`) passed all verification gates on Windows (`rustc 1.87.0`):
-
-- `cargo fmt --check`: passed
-- `cargo clippy --all-targets --all-features -- -D warnings`: passed (0 warnings)
-- `cargo build` and `cargo build --release`: passed
-- `cargo test` (debug): 4/4 `ui_harness` + 5/5 `storage_harness` + 5/5 `domain_harness` + 3/3 `foundation_harness` passed
-- `cargo test --release`: 4/4 `ui_harness` + 5/5 `storage_harness` + 5/5 `domain_harness` + 4/4 `foundation_harness` passed
-- `python -I _tools/links.py`: 0 broken links
+- Exists: `crates/souffleur-ui` (`OperatorApp` bound to `ControlSurface`, 5 tab skeletons, `KeyboardRouter` IME/text-input guard, `compute_snap` helper).
+- Missing: rendered 16:9 live previews, clickable project items and slide card grid, layout selector, interactive Edit canvas (slide picker, drag/resize, text/style inspector), working drawer tabs (6 of 7 are placeholders), Stage preview/monitor view, Settings outputs/data-folder controls, and `GroupChar` key forwarding from `egui`.

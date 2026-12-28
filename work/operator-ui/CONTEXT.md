@@ -2,7 +2,7 @@
 type: work-unit
 title: "egui Operator Workspaces and Ergonomics"
 description: "Build the egui desktop operator workspaces, persistent asset drawer, global quick search, and IME-safe keyboard navigation."
-status: verified
+status: implementing
 ---
 
 # operator-ui — egui operator workspaces and ergonomics

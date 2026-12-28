@@ -2,7 +2,7 @@
 type: work-unit
 title: "Portable Storage, Atomic Persistence and Starter Interop"
 description: "Separate portable user data from machine-local state with crash-safe atomic writes, backups, and starter importers/exporters."
-status: verified
+status: implementing
 ---
 
 # portable-storage-interop — atomic storage and starter interop

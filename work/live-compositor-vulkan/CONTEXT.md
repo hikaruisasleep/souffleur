@@ -2,7 +2,7 @@
 type: work-unit
 title: "Live Compositor, Vulkan Renderer and Multi-Output"
 description: "Implement the 3-layer compositor, clock-synced transitions, output styles, output lock, multi-monitor outputs, and Vulkan/broadcast rendering."
-status: verified
+status: implementing
 ---
 
 # live-compositor-vulkan — live compositor and vulkan renderer

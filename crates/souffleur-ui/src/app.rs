@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use souffleur_compositor::compositor::ComposedFrame;
 use souffleur_compositor::output::{MonitorBounds, MonitorInfo, OutputConfig, OutputTargetKind};
@@ -20,6 +20,8 @@ use souffleur_domain::template::Template;
 use souffleur_media::transport::PlaybackState;
 use souffleur_render_vk::monitors::enumerate_windows_monitors;
 use souffleur_storage::backup::BackupManifest;
+use souffleur_storage::layout::{MachineLocalState, UiSessionState, WindowBounds};
+use souffleur_storage::store::StorageStore;
 
 use crate::canvas::{render_composed_frame, render_stage_confidence_view, TextureCache};
 use crate::drawer::{render_asset_drawer, DrawerState};
@@ -79,6 +81,11 @@ pub struct OperatorApp {
     pub ime_composing: bool,
     pub last_error: Option<String>,
     textures: TextureCache,
+    local_store: Option<StorageStore>,
+    local_state: MachineLocalState,
+    last_local_save: Instant,
+    reload_token_path: Option<PathBuf>,
+    reload_close_requested: bool,
 }
 
 impl OperatorApp {
@@ -168,9 +175,139 @@ impl OperatorApp {
             ime_composing: false,
             last_error: None,
             textures: TextureCache::default(),
+            local_store: None,
+            local_state: MachineLocalState::default(),
+            last_local_save: Instant::now(),
+            reload_token_path: None,
+            reload_close_requested: false,
         };
         app.refresh_from_surface();
         app
+    }
+
+    /// Attaches machine-local storage for persisting window bounds and session state.
+    pub fn attach_local_store(&mut self, store: StorageStore, state: MachineLocalState) {
+        self.local_store = Some(store);
+        self.local_state = state;
+    }
+
+    /// Configures an optional reload-sentinel file path watched for dev-time hot reload.
+    pub fn set_reload_token_path(&mut self, path: Option<PathBuf>) {
+        self.reload_token_path = path;
+    }
+
+    /// Captures current UI session state and viewport geometry into `local_state`.
+    pub fn capture_local_state(&mut self, ctx: Option<&egui::Context>) {
+        if let Some(ctx) = ctx {
+            let (outer_rect, inner_rect, maximized) = ctx.input(|i| {
+                let vp = i.viewport();
+                (vp.outer_rect, vp.inner_rect, vp.maximized.unwrap_or(false))
+            });
+            let size = inner_rect.or(outer_rect).map(|r| r.size());
+            let pos = outer_rect.or(inner_rect).map(|r| r.min);
+            if let (Some(pos), Some(size)) = (pos, size) {
+                if size.x >= 200.0 && size.y >= 200.0 {
+                    self.local_state.window_bounds = Some(WindowBounds {
+                        x: pos.x.round() as i32,
+                        y: pos.y.round() as i32,
+                        width: size.x.round() as u32,
+                        height: size.y.round() as u32,
+                        maximized,
+                    });
+                }
+            }
+        }
+
+        self.local_state.ui_theme = self.theme.as_name().to_string();
+        let active_show_id = self
+            .live_state
+            .as_ref()
+            .and_then(|l| l.active_show_id)
+            .or_else(|| self.active_show.as_ref().map(|s| s.id));
+        let active_layout_id = self
+            .live_state
+            .as_ref()
+            .and_then(|l| l.active_layout_id)
+            .or_else(|| {
+                self.active_show
+                    .as_ref()
+                    .and_then(|s| s.layouts.keys().next().copied())
+            });
+        let live_slide_index = self
+            .live_state
+            .as_ref()
+            .and_then(|l| l.current_slide_index)
+            .unwrap_or(0);
+        let output_locked = self.live_state.as_ref().is_some_and(|l| l.output_locked);
+
+        self.local_state.session = Some(UiSessionState {
+            active_tab: self.active_tab.as_key().to_string(),
+            drawer_open: self.drawer_open,
+            drawer_tab: self.drawer_tab.as_key().to_string(),
+            active_show_id,
+            active_layout_id,
+            live_slide_index,
+            output_locked,
+            audience_window_open: self.audience_window_open,
+            broadcast_window_open: self.broadcast_window_open,
+            stage_window_open: self.stage_window_open,
+        });
+    }
+
+    /// Captures and persists machine-local UI session state if a store is attached.
+    pub fn flush_local_state(&mut self, ctx: Option<&egui::Context>) {
+        self.capture_local_state(ctx);
+        if let Some(store) = &self.local_store {
+            let _ = store.save_machine_local(&self.local_state);
+        }
+    }
+
+    /// Restores UI workspace, drawer, active show/layout/slide, and secondary output toggles.
+    pub fn restore_session(&mut self, session: &UiSessionState) {
+        self.active_tab = WorkspaceTab::from_key(&session.active_tab);
+        self.drawer_open = session.drawer_open;
+        self.drawer_tab = DrawerTab::from_key(&session.drawer_tab);
+        self.audience_window_open = session.audience_window_open;
+        self.broadcast_window_open = session.broadcast_window_open;
+        self.stage_window_open = session.stage_window_open;
+
+        if let Some(show_id) = session.active_show_id {
+            if self.shows.iter().any(|s| s.id == show_id) {
+                let _ = self.surface.execute(Command::ActivateShow {
+                    show_id,
+                    layout_override: session.active_layout_id,
+                    project_item_id: None,
+                });
+                if let Some(layout_id) = session.active_layout_id {
+                    let _ = self
+                        .surface
+                        .execute(Command::SelectLayout { show_id, layout_id });
+                }
+                let _ = self.surface.execute(Command::JumpToSlide {
+                    slide_index: session.live_slide_index,
+                });
+            }
+        }
+        let _ = self.surface.execute(Command::SetOutputLock {
+            locked: session.output_locked,
+        });
+        self.refresh_from_surface();
+    }
+
+    /// Checks whether the dev hot-reload runner requested a graceful restart.
+    pub fn poll_reload_token(&mut self, ctx: &egui::Context) {
+        if self.reload_close_requested {
+            return;
+        }
+        let Some(path) = &self.reload_token_path else {
+            return;
+        };
+        if path.exists() {
+            self.reload_close_requested = true;
+            let _ = std::fs::remove_file(path);
+            self.flush_local_state(Some(ctx));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
     }
 
     /// Queries the control surface and drains pending events so UI stays in lockstep with MCP.
@@ -296,6 +433,7 @@ impl OperatorApp {
 
     /// Renders the complete operator UI (and optional secondary live output windows) for one frame.
     pub fn render_ui(&mut self, ctx: &egui::Context) {
+        self.poll_reload_token(ctx);
         self.theme.apply_to_egui(ctx);
         let _ = self.surface.execute(Command::TickPlayback);
         self.refresh_composed_frames();
@@ -537,6 +675,13 @@ impl OperatorApp {
             || self.stage_window_open
         {
             ctx.request_repaint_after(Duration::from_millis(33));
+        } else if self.reload_token_path.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(200));
+        }
+
+        if self.last_local_save.elapsed() >= Duration::from_millis(500) {
+            self.flush_local_state(Some(ctx));
+            self.last_local_save = Instant::now();
         }
     }
 
@@ -650,5 +795,9 @@ impl OperatorApp {
 impl eframe::App for OperatorApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.render_ui(ctx);
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.flush_local_state(None);
     }
 }

@@ -176,8 +176,17 @@ fn main() -> eframe::Result<()> {
     }
 
     let initial_theme = UiTheme::from_name(&local_state.ui_theme);
+    let reload_token_path =
+        std::env::var_os("SOUFFLEUR_RELOAD_TOKEN_FILE").map(std::path::PathBuf::from);
+    let mut viewport = egui::ViewportBuilder::default().with_inner_size([1360.0, 840.0]);
+    if let Some(bounds) = local_state.window_bounds {
+        viewport = viewport
+            .with_position([bounds.x as f32, bounds.y as f32])
+            .with_inner_size([bounds.width.max(640) as f32, bounds.height.max(480) as f32])
+            .with_maximized(bounds.maximized);
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1360.0, 840.0]),
+        viewport,
         ..Default::default()
     };
 
@@ -188,9 +197,14 @@ fn main() -> eframe::Result<()> {
             let mut app = OperatorApp::new(runtime);
             app.enable_secondary_viewports = true;
             app.theme = initial_theme;
+            app.set_reload_token_path(reload_token_path);
+            if let Some(session) = local_state.session.clone() {
+                app.restore_session(&session);
+            }
             local_state.ui_theme = app.theme.as_name().to_string();
-            if let Some(s) = &store {
+            if let Some(s) = store {
                 let _ = s.save_machine_local(&local_state);
+                app.attach_local_store(s, local_state);
             }
             Ok(Box::new(app))
         }),

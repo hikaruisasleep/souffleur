@@ -80,6 +80,7 @@ fn harness_portable_vs_local_separation_and_atomic_recovery() {
         }],
         last_project_id: None,
         ui_theme: "dark".to_string(),
+        session: None,
     };
     store
         .save_machine_local(&local_state)

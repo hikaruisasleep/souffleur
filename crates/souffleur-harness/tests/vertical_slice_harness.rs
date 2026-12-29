@@ -13,7 +13,7 @@ use souffleur_core::clock::{ManualMonotonicClock, MonotonicDuration, MonotonicIn
 use souffleur_core::ids::OutputId;
 use souffleur_domain::item::SlideItemKind;
 use souffleur_render_vk::monitors::enumerate_windows_monitors;
-use souffleur_storage::layout::StoragePaths;
+use souffleur_storage::layout::{MachineLocalState, StoragePaths};
 use souffleur_storage::store::StorageStore;
 use souffleur_ui::workspaces::{DrawerTab, UiTheme, WorkspaceTab};
 use souffleur_ui::OperatorApp;
@@ -317,4 +317,114 @@ fn harness_real_windows_monitor_enumeration() {
     for m in monitors {
         assert!(m.bounds.width > 0 && m.bounds.height > 0);
     }
+}
+
+#[test]
+fn harness_hot_reload_session_save_restore_and_sentinel() {
+    let temp = TempAppDir::new("hot_reload");
+    let paths = StoragePaths {
+        portable_root: temp.root.join("portable"),
+        local_root: temp.root.join("local"),
+    };
+    let store = StorageStore::new(paths.clone()).expect("init store");
+    let clock = Arc::new(ManualMonotonicClock::new(MonotonicInstant::from_micros(
+        10_000_000,
+    )));
+    let rt = Arc::new(
+        AppRuntime::with_storage(clock.clone(), store.clone()).expect("runtime with storage"),
+    );
+
+    rt.execute(Command::CreateShow {
+        title: "Show Alpha".to_string(),
+        category: "Worship".to_string(),
+    })
+    .expect("create show A");
+    rt.execute(Command::ImportPlainTextLyrics {
+        title: "Show Beta".to_string(),
+        category: "Sermon".to_string(),
+        text: "[Point 1]\nFirst point\n\n[Point 2]\nSecond point".to_string(),
+    })
+    .expect("create show B");
+
+    let shows = match rt.query(Query::ListShows { search: None }).expect("shows") {
+        QueryResponse::Shows(s) => s,
+        other => panic!("unexpected: {other:?}"),
+    };
+    let show_a = shows
+        .iter()
+        .find(|s| s.title == "Show Alpha")
+        .expect("show A")
+        .id;
+    let show_b = shows
+        .iter()
+        .find(|s| s.title == "Show Beta")
+        .expect("show B")
+        .id;
+
+    rt.execute(Command::ActivateShow {
+        show_id: show_b,
+        layout_override: None,
+        project_item_id: None,
+    })
+    .expect("activate show B");
+    rt.execute(Command::JumpToSlide { slide_index: 1 })
+        .expect("jump slide 1");
+    rt.execute(Command::SetOutputLock { locked: true })
+        .expect("lock output");
+
+    let token_path = temp.root.join("reload.token");
+    let mut app = OperatorApp::new(rt.clone());
+    app.attach_local_store(store.clone(), MachineLocalState::default());
+    app.set_reload_token_path(Some(token_path.clone()));
+    app.active_tab = WorkspaceTab::Edit;
+    app.drawer_open = false;
+    app.drawer_tab = DrawerTab::Templates;
+    app.audience_window_open = true;
+    app.broadcast_window_open = true;
+    app.stage_window_open = true;
+
+    fs::write(&token_path, "reload\n").expect("write sentinel");
+
+    let ctx = egui::Context::default();
+    let out = ctx.run(egui::RawInput::default(), |ctx| app.render_ui(ctx));
+    assert!(
+        !token_path.exists(),
+        "poll_reload_token should consume the reload sentinel file"
+    );
+    let close_requested = out
+        .viewport_output
+        .get(&egui::ViewportId::ROOT)
+        .is_some_and(|v| v.commands.contains(&egui::ViewportCommand::Close));
+    assert!(
+        close_requested,
+        "reload sentinel should request viewport close"
+    );
+
+    // Re-open fresh runtime + app from persisted machine-local state.
+    let store2 = StorageStore::new(paths).expect("reopen store");
+    let loaded_local = store2.load_machine_local().expect("load machine local");
+    let saved_session = loaded_local
+        .session
+        .as_ref()
+        .expect("persisted UI session state");
+    assert_eq!(saved_session.active_show_id, Some(show_b));
+    assert_eq!(saved_session.live_slide_index, 1);
+    assert!(saved_session.output_locked);
+    assert_ne!(saved_session.active_show_id, Some(show_a));
+
+    let rt2 = Arc::new(AppRuntime::with_storage(clock, store2).expect("reopen runtime"));
+    let mut app2 = OperatorApp::new(rt2);
+    app2.restore_session(saved_session);
+
+    assert_eq!(app2.active_tab, WorkspaceTab::Edit);
+    assert!(!app2.drawer_open);
+    assert_eq!(app2.drawer_tab, DrawerTab::Templates);
+    assert!(app2.audience_window_open);
+    assert!(app2.broadcast_window_open);
+    assert!(app2.stage_window_open);
+
+    let live2 = app2.live_state.as_ref().expect("restored live state");
+    assert_eq!(live2.active_show_id, Some(show_b));
+    assert_eq!(live2.current_slide_index, Some(1));
+    assert!(live2.output_locked);
 }

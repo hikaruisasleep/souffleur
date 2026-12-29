@@ -20,6 +20,7 @@ This file is the single source for the locked-in stack, architectural boundaries
 Run these commands from the repository root:
 
 - **Build**: `cargo build` (release: `cargo build --release`)
+- **Dev Hot Reload**: `python -I _tools/hot_reload.py` (watches Rust/TOML sources, rebuilds `souffleur-ui`, and restarts restoring UI tab, show, slide, and window bounds)
 - **Real-Runtime Userspace Tests and Harnesses** *(no unit tests)*: `cargo test`
 - **Lint**: `cargo clippy --all-targets --all-features`
 - **Format**: `cargo fmt --check`

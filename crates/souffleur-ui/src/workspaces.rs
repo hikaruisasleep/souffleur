@@ -35,6 +35,26 @@ impl WorkspaceTab {
             Self::Settings => "Settings",
         }
     }
+
+    pub const fn as_key(self) -> &'static str {
+        match self {
+            Self::Show => "show",
+            Self::Edit => "edit",
+            Self::Reflow => "reflow",
+            Self::Stage => "stage",
+            Self::Settings => "settings",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "edit" => Self::Edit,
+            "reflow" => Self::Reflow,
+            "stage" => Self::Stage,
+            "settings" => Self::Settings,
+            _ => Self::Show,
+        }
+    }
 }
 
 /// Persistent asset drawer tabs.
@@ -70,6 +90,30 @@ impl DrawerTab {
             Self::Scripture => "Scripture",
             Self::Timers => "Timers",
             Self::Templates => "Templates",
+        }
+    }
+
+    pub const fn as_key(self) -> &'static str {
+        match self {
+            Self::Shows => "shows",
+            Self::Media => "media",
+            Self::Overlays => "overlays",
+            Self::Audio => "audio",
+            Self::Scripture => "scripture",
+            Self::Timers => "timers",
+            Self::Templates => "templates",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "media" => Self::Media,
+            "overlays" => Self::Overlays,
+            "audio" => Self::Audio,
+            "scripture" => Self::Scripture,
+            "timers" => Self::Timers,
+            "templates" => Self::Templates,
+            _ => Self::Shows,
         }
     }
 }

@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use souffleur_core::ids::{OutputId, ProjectId};
+use souffleur_core::ids::{LayoutId, OutputId, ProjectId, ShowId};
 
 use crate::StorageError;
 
@@ -96,6 +96,38 @@ pub struct DisplayAssignment {
     pub bounds: WindowBounds,
 }
 
+/// Persisted operator UI session state for instant restart / hot reload.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiSessionState {
+    pub active_tab: String,
+    pub drawer_open: bool,
+    pub drawer_tab: String,
+    pub active_show_id: Option<ShowId>,
+    pub active_layout_id: Option<LayoutId>,
+    pub live_slide_index: usize,
+    pub output_locked: bool,
+    pub audience_window_open: bool,
+    pub broadcast_window_open: bool,
+    pub stage_window_open: bool,
+}
+
+impl Default for UiSessionState {
+    fn default() -> Self {
+        Self {
+            active_tab: "show".to_string(),
+            drawer_open: true,
+            drawer_tab: "shows".to_string(),
+            active_show_id: None,
+            active_layout_id: None,
+            live_slide_index: 0,
+            output_locked: false,
+            audience_window_open: false,
+            broadcast_window_open: false,
+            stage_window_open: false,
+        }
+    }
+}
+
 /// Machine-local state strictly excluded from portable user data.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MachineLocalState {
@@ -103,6 +135,8 @@ pub struct MachineLocalState {
     pub display_assignments: Vec<DisplayAssignment>,
     pub last_project_id: Option<ProjectId>,
     pub ui_theme: String,
+    #[serde(default)]
+    pub session: Option<UiSessionState>,
 }
 
 impl Default for MachineLocalState {
@@ -112,6 +146,7 @@ impl Default for MachineLocalState {
             display_assignments: Vec::new(),
             last_project_id: None,
             ui_theme: "dark".to_string(),
+            session: None,
         }
     }
 }

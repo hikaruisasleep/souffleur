@@ -189,3 +189,109 @@ fn harness_edit_canvas_snaplines() {
     assert_eq!(rect.x, 860.0);
     assert_eq!(rect.y, 490.0);
 }
+
+#[test]
+fn harness_edit_canvas_inline_text_editing() {
+    let clock = Arc::new(ManualMonotonicClock::new(MonotonicInstant::from_micros(
+        2_000,
+    )));
+    let runtime = Arc::new(AppRuntime::new(clock));
+    runtime
+        .execute(Command::ImportPlainTextLyrics {
+            title: "Inline Edit Song".to_string(),
+            category: "Worship".to_string(),
+            text: "[Verse 1]\nHello\n\n[Chorus]\nWorld".to_string(),
+        })
+        .expect("seed show");
+
+    let shows = match runtime
+        .query(Query::ListShows { search: None })
+        .expect("list shows")
+    {
+        QueryResponse::Shows(s) => s,
+        other => panic!("unexpected response: {other:?}"),
+    };
+    let show_id = shows[0].id;
+    runtime
+        .execute(Command::ActivateShow {
+            show_id,
+            layout_override: None,
+            project_item_id: None,
+        })
+        .expect("activate show");
+
+    let mut app = OperatorApp::new(runtime.clone());
+    app.active_tab = WorkspaceTab::Edit;
+    let ctx = egui::Context::default();
+
+    // First frame selects the first slide.
+    let _ = ctx.run(egui::RawInput::default(), |ctx| app.render_ui(ctx));
+    let item_id = app
+        .active_show
+        .as_ref()
+        .and_then(|s| s.resolve_layout(None).into_iter().next())
+        .and_then(|rs| rs.slide.items.first().map(|i| i.id))
+        .expect("first slide item");
+
+    // Enter inline canvas editing and focus the inline TextEdit.
+    app.edit_ws.selected_item_id = Some(item_id);
+    app.edit_ws.editing_item_id = Some(item_id);
+    app.edit_ws.focus_inline_editor = true;
+    let _ = ctx.run(egui::RawInput::default(), |ctx| app.render_ui(ctx));
+
+    // Type text directly into the canvas inline TextEdit.
+    let mut text_input = egui::RawInput::default();
+    text_input
+        .events
+        .push(egui::Event::Text(" Inline".to_string()));
+    let _ = ctx.run(text_input, |ctx| app.render_ui(ctx));
+
+    let updated_text = match runtime.query(Query::GetShow { show_id }).expect("get show") {
+        QueryResponse::Show(s) => s.resolve_layout(None)[0]
+            .slide
+            .items
+            .iter()
+            .find(|i| i.id == item_id)
+            .and_then(|i| match &i.kind {
+                souffleur_domain::item::SlideItemKind::RichText(rt) => Some(rt.text.clone()),
+                _ => None,
+            })
+            .expect("rich text item"),
+        other => panic!("unexpected response: {other:?}"),
+    };
+    assert!(
+        updated_text.contains("Inline"),
+        "expected inline edit to update slide text, got {updated_text:?}"
+    );
+
+    // Space must NOT advance the live slide while inline-editing.
+    let mut space_input = egui::RawInput::default();
+    space_input.events.push(egui::Event::Key {
+        key: egui::Key::Space,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    let _ = ctx.run(space_input, |ctx| app.render_ui(ctx));
+    assert_eq!(
+        app.live_state.as_ref().and_then(|l| l.current_slide_index),
+        Some(0)
+    );
+
+    // Escape finishes inline editing without clearing live output.
+    let mut esc_input = egui::RawInput::default();
+    esc_input.events.push(egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    let _ = ctx.run(esc_input, |ctx| app.render_ui(ctx));
+    assert_eq!(app.edit_ws.editing_item_id, None);
+    assert_eq!(
+        app.live_state.as_ref().and_then(|l| l.current_slide_index),
+        Some(0)
+    );
+}

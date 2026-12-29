@@ -441,7 +441,8 @@ impl OperatorApp {
             self.stage_snapshot = Some(st);
         }
 
-        let text_focused = ctx.wants_keyboard_input();
+        let text_focused = ctx.wants_keyboard_input()
+            || (self.active_tab == WorkspaceTab::Edit && self.edit_ws.editing_item_id.is_some());
         let mut detected_keys: Vec<ShortcutKey> = Vec::new();
         ctx.input(|i| {
             for event in &i.events {

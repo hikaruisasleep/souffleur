@@ -53,8 +53,10 @@ pub fn render_stage_workspace(
 
     ui.add_space(6.0);
     if let Some(stage) = stage_snapshot {
-        let w = ui.available_width().clamp(320.0, 860.0);
-        let h = (w * 9.0 / 16.0).min(ui.available_height().max(220.0));
+        let avail_w = ui.available_width().max(320.0);
+        let avail_h = ui.available_height().max(220.0);
+        let w = avail_w.min(avail_h * 16.0 / 9.0).max(320.0);
+        let h = w * 9.0 / 16.0;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
         render_stage_confidence_view(ui, rect, stage, wall_clock, flash_on);
     }

@@ -1,5 +1,6 @@
-//! Edit (Visual WYSIWYG Canvas) workspace: slide picker, pointer drag/resize with snaplines,
-//! inline canvas text editing, item creation/deletion, and RichText/Shape style inspector.
+//! Edit (Visual WYSIWYG Canvas) workspace: slide picker with right-click Copy/Cut/Paste/Delete,
+//! add slides/groups, pointer drag/resize with snaplines, inline canvas text editing,
+//! item creation/deletion, opacity-aware rendering, and RichText/Shape style inspector.
 
 use egui::text::LayoutJob;
 use egui::{Align, Color32, FontId, Pos2, Rect as EguiRect, Sense, Stroke, Vec2};
@@ -11,9 +12,9 @@ use souffleur_domain::item::{
     DigitalClockItem, RichTextItem, RichTextStyle, ShapeItem, ShapeKind, SlideItem, SlideItemKind,
     TimerItem, TimerMode,
 };
-use souffleur_domain::show::Show;
+use souffleur_domain::show::{Show, Slide};
 
-use crate::canvas::paint_wrapped_rich_text;
+use crate::canvas::{paint_wrapped_rich_text, to_color32};
 use crate::workspaces::compute_snap;
 
 #[derive(Default)]
@@ -22,6 +23,28 @@ pub struct EditWorkspaceState {
     pub selected_item_id: Option<ItemId>,
     pub editing_item_id: Option<ItemId>,
     pub focus_inline_editor: bool,
+    pub new_group_name: String,
+    pub slide_clipboard: Option<Slide>,
+    pub item_clipboard: Option<SlideItem>,
+}
+
+/// Deep-clones a [`Slide`] with fresh [`SlideId`] and [`ItemId`]s for Paste / Duplicate.
+pub fn clone_slide_with_fresh_ids(slide: &Slide) -> Slide {
+    let mut cloned = slide.clone();
+    cloned.id = SlideId::new();
+    for item in &mut cloned.items {
+        item.id = ItemId::new();
+    }
+    cloned
+}
+
+/// Deep-clones a [`SlideItem`] with a fresh [`ItemId`] and slight position offset.
+pub fn clone_item_with_fresh_id(item: &SlideItem, offset: (f32, f32)) -> SlideItem {
+    let mut cloned = item.clone();
+    cloned.id = ItemId::new();
+    cloned.bounds.x = (cloned.bounds.x + offset.0).clamp(0.0, 1920.0 - cloned.bounds.width);
+    cloned.bounds.y = (cloned.bounds.y + offset.1).clamp(0.0, 1080.0 - cloned.bounds.height);
+    cloned
 }
 
 pub fn render_edit_workspace(
@@ -58,6 +81,7 @@ pub fn render_edit_workspace(
         .unwrap_or(&resolved[0]);
     let group_id = current_rs.group_id;
     let slide = &current_rs.slide;
+    let total_slides = resolved.len();
 
     if !state.focus_inline_editor
         && state
@@ -71,11 +95,60 @@ pub fn render_edit_workspace(
 
     egui::SidePanel::left("edit_slides_panel")
         .resizable(true)
-        .default_width(210.0)
-        .width_range(130.0..=320.0)
+        .default_width(230.0)
+        .width_range(150.0..=360.0)
         .show_inside(ui, |ui| {
-            ui.strong("Slides");
+            ui.horizontal(|ui| {
+                ui.strong("Slides");
+                if ui.small_button("+ Slide").clicked() {
+                    commands.push(Command::AddSlide {
+                        show_id: show.id,
+                        group_id,
+                        text: "New Slide".to_string(),
+                    });
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut state.new_group_name)
+                        .desired_width(96.0)
+                        .hint_text("Group name"),
+                );
+                if ui.small_button("+ Group").clicked() {
+                    let name = if state.new_group_name.trim().is_empty() {
+                        format!("Section {}", show.groups.len() + 1)
+                    } else {
+                        state.new_group_name.trim().to_string()
+                    };
+                    commands.push(Command::AddSlideGroup {
+                        show_id: show.id,
+                        name,
+                        color: ColorRgba::new(59, 130, 246, 255),
+                        shortcut: None,
+                        initial_text: "New Section".to_string(),
+                    });
+                    state.new_group_name.clear();
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                for (name, color, sc) in [
+                    ("Verse", ColorRgba::new(59, 130, 246, 255), Some('V')),
+                    ("Chorus", ColorRgba::new(239, 68, 68, 255), Some('C')),
+                    ("Bridge", ColorRgba::new(168, 85, 247, 255), Some('B')),
+                ] {
+                    if ui.small_button(format!("+{name}")).clicked() {
+                        commands.push(Command::AddSlideGroup {
+                            show_id: show.id,
+                            name: name.to_string(),
+                            color,
+                            shortcut: sc,
+                            initial_text: format!("{name} lyrics"),
+                        });
+                    }
+                }
+            });
             ui.separator();
+
             egui::ScrollArea::vertical()
                 .id_salt("edit_slide_picker")
                 .show(ui, |ui| {
@@ -92,18 +165,76 @@ pub fn render_edit_workspace(
                             })
                             .unwrap_or("(Slide)");
                         let selected = state.selected_slide_id == Some(rs.slide_id);
-                        if ui
-                            .selectable_label(
-                                selected,
-                                format!("{}. [{}] {}", idx + 1, rs.group_name, preview),
-                            )
-                            .clicked()
-                        {
+                        let resp = ui.selectable_label(
+                            selected,
+                            format!("{}. [{}] {}", idx + 1, rs.group_name, preview),
+                        );
+                        if resp.clicked() {
                             state.selected_slide_id = Some(rs.slide_id);
                             state.selected_item_id = rs.slide.items.first().map(|i| i.id);
                             state.editing_item_id = None;
                             state.focus_inline_editor = false;
                         }
+                        resp.context_menu(|ui| {
+                            if ui.button("Copy Slide").clicked() {
+                                state.slide_clipboard = Some(rs.slide.clone());
+                                ui.close_menu();
+                            }
+                            if ui
+                                .add_enabled(total_slides > 1, egui::Button::new("Cut Slide"))
+                                .clicked()
+                            {
+                                state.slide_clipboard = Some(rs.slide.clone());
+                                commands.push(Command::RemoveSlide {
+                                    show_id: show.id,
+                                    group_id: rs.group_id,
+                                    slide_id: rs.slide_id,
+                                });
+                                ui.close_menu();
+                            }
+                            if ui
+                                .add_enabled(
+                                    state.slide_clipboard.is_some(),
+                                    egui::Button::new("Paste Slide After"),
+                                )
+                                .clicked()
+                            {
+                                if let Some(clip) = &state.slide_clipboard {
+                                    let pasted = clone_slide_with_fresh_ids(clip);
+                                    state.selected_slide_id = Some(pasted.id);
+                                    commands.push(Command::InsertSlide {
+                                        show_id: show.id,
+                                        group_id: rs.group_id,
+                                        after_slide_id: Some(rs.slide_id),
+                                        slide: pasted,
+                                    });
+                                }
+                                ui.close_menu();
+                            }
+                            if ui.button("Duplicate Slide").clicked() {
+                                let dup = clone_slide_with_fresh_ids(&rs.slide);
+                                state.selected_slide_id = Some(dup.id);
+                                commands.push(Command::InsertSlide {
+                                    show_id: show.id,
+                                    group_id: rs.group_id,
+                                    after_slide_id: Some(rs.slide_id),
+                                    slide: dup,
+                                });
+                                ui.close_menu();
+                            }
+                            ui.separator();
+                            if ui
+                                .add_enabled(total_slides > 1, egui::Button::new("Delete Slide"))
+                                .clicked()
+                            {
+                                commands.push(Command::RemoveSlide {
+                                    show_id: show.id,
+                                    group_id: rs.group_id,
+                                    slide_id: rs.slide_id,
+                                });
+                                ui.close_menu();
+                            }
+                        });
                     }
                 });
         });
@@ -173,7 +304,11 @@ pub fn render_edit_workspace(
                     });
                 }
                 if ui
-                    .add(egui::Slider::new(&mut edited.opacity, 0.0..=1.0).text("Opacity"))
+                    .add(
+                        egui::Slider::new(&mut edited.opacity, 0.0..=1.0)
+                            .custom_formatter(|v, _| format!("{}%", (v * 100.0).round() as u32))
+                            .text("Opacity"),
+                    )
                     .changed()
                 {
                     changed = true;
@@ -214,6 +349,14 @@ pub fn render_edit_workspace(
 
     egui::CentralPanel::default().show_inside(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
+            if ui.button("+ Slide").clicked() {
+                commands.push(Command::AddSlide {
+                    show_id: show.id,
+                    group_id,
+                    text: "New Slide".to_string(),
+                });
+            }
+            ui.separator();
             if ui.button("+ Text").clicked() {
                 let new_id = ItemId::new();
                 commands.push(Command::AddSlideItem {
@@ -325,6 +468,43 @@ pub fn render_edit_workspace(
             state.editing_item_id = None;
             state.focus_inline_editor = false;
         }
+        canvas_resp.context_menu(|ui| {
+            if ui
+                .add_enabled(state.item_clipboard.is_some(), egui::Button::new("Paste Item"))
+                .clicked()
+            {
+                if let Some(clip) = &state.item_clipboard {
+                    let pasted = clone_item_with_fresh_id(clip, (32.0, 32.0));
+                    state.selected_item_id = Some(pasted.id);
+                    commands.push(Command::AddSlideItem {
+                        show_id: show.id,
+                        group_id,
+                        slide_id: slide.id,
+                        item: pasted,
+                    });
+                }
+                ui.close_menu();
+            }
+            if ui
+                .add_enabled(
+                    state.slide_clipboard.is_some(),
+                    egui::Button::new("Paste Slide After Current"),
+                )
+                .clicked()
+            {
+                if let Some(clip) = &state.slide_clipboard {
+                    let pasted = clone_slide_with_fresh_ids(clip);
+                    state.selected_slide_id = Some(pasted.id);
+                    commands.push(Command::InsertSlide {
+                        show_id: show.id,
+                        group_id,
+                        after_slide_id: Some(slide.id),
+                        slide: pasted,
+                    });
+                }
+                ui.close_menu();
+            }
+        });
 
         let painter = ui.painter_at(canvas_rect);
         painter.rect_filled(canvas_rect, 4.0, Color32::from_rgb(15, 23, 42));
@@ -339,6 +519,7 @@ pub fn render_edit_workspace(
                 Pos2::new(canvas_rect.left() + b.x * sx, canvas_rect.top() + b.y * sy),
                 Vec2::new((b.width * sx).max(16.0), (b.height * sy).max(16.0)),
             );
+            let opacity = item.opacity.clamp(0.0, 1.0);
             let is_selected = state.selected_item_id == Some(item.id);
             let is_editing = state.editing_item_id == Some(item.id)
                 && matches!(item.kind, SlideItemKind::RichText(_));
@@ -352,8 +533,7 @@ pub fn render_edit_workspace(
                     );
                     let eff = rt.compute_effective_font_size(item.bounds.width, item.bounds.height);
                     let font_px = (eff * sy).max(6.0);
-                    let text_color =
-                        Color32::from_rgb(rt.style.color.r, rt.style.color.g, rt.style.color.b);
+                    let text_color = to_color32(rt.style.color, opacity.max(0.15));
                     let phys_align = rt.style.alignment.resolve(TextDirection::Ltr);
                     let halign = match phys_align {
                         souffleur_core::i18n::PhysicalAlignment::Left => Align::LEFT,
@@ -426,11 +606,54 @@ pub fn render_edit_workspace(
                 } else if resp.clicked() && is_selected && is_rich_text && !resp.dragged() {
                     state.editing_item_id = Some(item.id);
                     state.focus_inline_editor = true;
-                } else if resp.clicked() || resp.drag_started() {
+                } else if resp.clicked() || resp.drag_started() || resp.secondary_clicked() {
                     state.selected_item_id = Some(item.id);
                     state.editing_item_id = None;
                     state.focus_inline_editor = false;
                 }
+                resp.context_menu(|ui| {
+                    if ui.button("Copy Item").clicked() {
+                        state.item_clipboard = Some(item.clone());
+                        ui.close_menu();
+                    }
+                    if ui.button("Cut Item").clicked() {
+                        state.item_clipboard = Some(item.clone());
+                        commands.push(Command::RemoveSlideItem {
+                            show_id: show.id,
+                            group_id,
+                            slide_id: slide.id,
+                            item_id: item.id,
+                        });
+                        ui.close_menu();
+                    }
+                    if ui
+                        .add_enabled(state.item_clipboard.is_some(), egui::Button::new("Paste Item"))
+                        .clicked()
+                    {
+                        if let Some(clip) = &state.item_clipboard {
+                            let pasted = clone_item_with_fresh_id(clip, (32.0, 32.0));
+                            state.selected_item_id = Some(pasted.id);
+                            commands.push(Command::AddSlideItem {
+                                show_id: show.id,
+                                group_id,
+                                slide_id: slide.id,
+                                item: pasted,
+                            });
+                        }
+                        ui.close_menu();
+                    }
+                    ui.separator();
+                    if ui.button("Delete Item").clicked() {
+                        commands.push(Command::RemoveSlideItem {
+                            show_id: show.id,
+                            group_id,
+                            slide_id: slide.id,
+                            item_id: item.id,
+                        });
+                        ui.close_menu();
+                    }
+                });
+
                 if resp.dragged() {
                     let delta = resp.drag_delta();
                     let mut moved = item.clone();
@@ -449,11 +672,36 @@ pub fn render_edit_workspace(
 
                 match &item.kind {
                     SlideItemKind::Shape(s) => {
-                        painter.rect_filled(
-                            item_rect,
-                            2.0,
-                            Color32::from_rgba_unmultiplied(s.fill.r, s.fill.g, s.fill.b, s.fill.a),
-                        );
+                        let fill = to_color32(s.fill, opacity);
+                        match s.shape {
+                            ShapeKind::Rectangle { corner_radius } => {
+                                painter.rect_filled(item_rect, corner_radius * sx, fill);
+                                if let Some(stroke) = s.stroke {
+                                    painter.rect_stroke(
+                                        item_rect,
+                                        corner_radius * sx,
+                                        Stroke::new(
+                                            (stroke.width * sx).max(1.0),
+                                            to_color32(stroke.color, opacity),
+                                        ),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                }
+                            }
+                            ShapeKind::Ellipse => {
+                                painter.circle_filled(
+                                    item_rect.center(),
+                                    item_rect.width().min(item_rect.height()) * 0.5,
+                                    fill,
+                                );
+                            }
+                            ShapeKind::Line => {
+                                painter.line_segment(
+                                    [item_rect.left_center(), item_rect.right_center()],
+                                    Stroke::new((item.bounds.height * sy).max(1.5), fill),
+                                );
+                            }
+                        }
                     }
                     SlideItemKind::RichText(rt) => {
                         let eff =
@@ -466,7 +714,7 @@ pub fn render_edit_workspace(
                             item_rect,
                             &rt.text,
                             font_px,
-                            Color32::from_rgb(rt.style.color.r, rt.style.color.g, rt.style.color.b),
+                            to_color32(rt.style.color, opacity),
                             phys_align,
                             None,
                         );
@@ -483,11 +731,7 @@ pub fn render_edit_workspace(
                             egui::Align2::CENTER_CENTER,
                             label,
                             FontId::monospace(font_px),
-                            Color32::from_rgb(
-                                timer.style.color.r,
-                                timer.style.color.g,
-                                timer.style.color.b,
-                            ),
+                            to_color32(timer.style.color, opacity),
                         );
                     }
                     SlideItemKind::Clock(_) => {
@@ -497,7 +741,7 @@ pub fn render_edit_workspace(
                             egui::Align2::CENTER_CENTER,
                             "12:00:00",
                             FontId::monospace(font_px),
-                            Color32::from_rgb(248, 250, 252),
+                            to_color32(ColorRgba::new(248, 250, 252, 255), opacity),
                         );
                     }
                     SlideItemKind::Media(_) => {}
@@ -514,10 +758,7 @@ pub fn render_edit_workspace(
             painter.rect_stroke(
                 item_rect,
                 2.0,
-                Stroke::new(
-                    if is_selected || is_editing { 2.0 } else { 1.0 },
-                    stroke_color,
-                ),
+                Stroke::new(if is_selected || is_editing { 2.0 } else { 1.0 }, stroke_color),
                 egui::StrokeKind::Inside,
             );
             if is_selected {
@@ -554,8 +795,6 @@ pub fn render_edit_workspace(
         }
 
         ui.add_space(4.0);
-        ui.small(
-            "Double-click text (or press Enter) to edit inline • Esc or click outside to finish",
-        );
+        ui.small("Right-click slides/items for Copy, Cut, Paste, Delete • Double-click text (or Enter) to edit inline");
     });
 }

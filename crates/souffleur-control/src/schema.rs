@@ -175,6 +175,48 @@ pub fn build_schema_catalog() -> SchemaCatalog {
             json!({"type": "object", "required": ["title", "category", "text"]}),
         ),
         op(
+            "add_slide",
+            OperationKind::Command,
+            "Append a new slide with text to a slide group in a Show.",
+            json!({"type": "object", "required": ["show_id", "group_id", "text"]}),
+        ),
+        op(
+            "insert_slide",
+            OperationKind::Command,
+            "Insert a full slide after an optional slide ID within a Show group.",
+            json!({"type": "object", "required": ["show_id", "group_id", "slide"]}),
+        ),
+        op(
+            "remove_slide",
+            OperationKind::Command,
+            "Remove a slide from a Show group (removing the group if it was the only slide and other groups remain).",
+            json!({"type": "object", "required": ["show_id", "group_id", "slide_id"]}),
+        ),
+        op(
+            "add_slide_group",
+            OperationKind::Command,
+            "Add a new slide group to a Show and append it to the active layout.",
+            json!({"type": "object", "required": ["show_id", "name", "color", "initial_text"]}),
+        ),
+        op(
+            "set_group_shortcut",
+            OperationKind::Command,
+            "Assign or clear a keyboard jump shortcut on a Show slide group.",
+            json!({"type": "object", "required": ["show_id", "group_id"]}),
+        ),
+        op(
+            "import_text_file",
+            OperationKind::Command,
+            "Import a UTF-8 plain-text lyrics file into a new Show.",
+            json!({"type": "object", "required": ["path", "title", "category"]}),
+        ),
+        op(
+            "import_pdf_show",
+            OperationKind::Command,
+            "Import a PDF file into a new Show with one slide per page.",
+            json!({"type": "object", "required": ["path", "title"]}),
+        ),
+        op(
             "load_media",
             OperationKind::Command,
             "Load video or image media onto Background or Slide layer and start playback.",

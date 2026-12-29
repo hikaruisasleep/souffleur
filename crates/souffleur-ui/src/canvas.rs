@@ -42,7 +42,7 @@ fn load_image_texture(ctx: &egui::Context, path: &str) -> Option<TextureHandle> 
     Some(ctx.load_texture(path, color_img, egui::TextureOptions::LINEAR))
 }
 
-fn to_color32(c: ColorRgba, alpha_scale: f32) -> Color32 {
+pub(crate) fn to_color32(c: ColorRgba, alpha_scale: f32) -> Color32 {
     let a = ((f32::from(c.a) * alpha_scale.clamp(0.0, 1.0)).round() as i32).clamp(0, 255) as u8;
     Color32::from_rgba_unmultiplied(c.r, c.g, c.b, a)
 }
@@ -418,6 +418,57 @@ pub fn render_slide_thumbnail(
     );
 }
 
+#[allow(clippy::too_many_arguments)]
+fn paint_fitted_stage_text(
+    painter: &egui::Painter,
+    ctx: &egui::Context,
+    box_rect: EguiRect,
+    text: &str,
+    max_font_px: f32,
+    min_font_px: f32,
+    color: Color32,
+    halign: Align,
+) {
+    if box_rect.width() <= 8.0 || box_rect.height() <= 8.0 {
+        return;
+    }
+    let clipped = painter.with_clip_rect(box_rect);
+    let max_width = (box_rect.width() - 12.0).max(16.0);
+    let max_height = (box_rect.height() - 8.0).max(10.0);
+
+    let mut font_px = max_font_px.max(min_font_px);
+    let mut best_galley = {
+        let mut job = LayoutJob::simple(
+            text.to_string(),
+            FontId::proportional(font_px),
+            color,
+            max_width,
+        );
+        job.halign = halign;
+        ctx.fonts(|f| f.layout_job(job))
+    };
+
+    while font_px > min_font_px && best_galley.size().y > max_height {
+        font_px = (font_px * 0.85).max(min_font_px);
+        let mut job = LayoutJob::simple(
+            text.to_string(),
+            FontId::proportional(font_px),
+            color,
+            max_width,
+        );
+        job.halign = halign;
+        best_galley = ctx.fonts(|f| f.layout_job(job));
+    }
+
+    let anchor_x = match halign {
+        Align::LEFT => box_rect.left() + 6.0,
+        Align::Center => box_rect.center().x,
+        Align::RIGHT => box_rect.right() - 6.0,
+    };
+    let y = (box_rect.center().y - best_galley.size().y * 0.5).max(box_rect.top() + 4.0);
+    clipped.galley(Pos2::new(anchor_x, y), best_galley, color);
+}
+
 /// Renders the Stage Confidence display (current slide, next slide, notes, countdown timer, clock, cue).
 pub fn render_stage_confidence_view(
     ui: &mut egui::Ui,
@@ -470,90 +521,126 @@ pub fn render_stage_confidence_view(
         painter.rect_stroke(r, 4.0, Stroke::new(1.2, border), egui::StrokeKind::Inside);
     }
 
+    let cur_hdr_h = (rect.height() * 0.045).clamp(16.0, 28.0);
     let cur_label = if stage.current_group_name.is_empty() {
         "CURRENT SLIDE".to_string()
     } else {
         format!("CURRENT • {}", stage.current_group_name)
     };
-    painter.text(
-        current_rect.min + Vec2::splat(8.0),
+    let cur_hdr_rect =
+        EguiRect::from_min_size(current_rect.min, Vec2::new(current_rect.width(), cur_hdr_h));
+    painter.with_clip_rect(cur_hdr_rect).text(
+        current_rect.min + Vec2::new(8.0, 4.0),
         Align2::LEFT_TOP,
         cur_label,
         FontId::proportional((rect.height() * 0.032).max(10.0)),
         Color32::from_rgb(96, 165, 250),
     );
-    painter.text(
-        current_rect.center(),
-        Align2::CENTER_CENTER,
+    let cur_body = EguiRect::from_min_max(
+        Pos2::new(current_rect.left() + 4.0, current_rect.top() + cur_hdr_h),
+        Pos2::new(current_rect.right() - 4.0, current_rect.bottom() - 4.0),
+    );
+    paint_fitted_stage_text(
+        &painter,
+        ui.ctx(),
+        cur_body,
         if stage.current_slide_text.is_empty() {
             "(Blank)"
         } else {
             &stage.current_slide_text
         },
-        FontId::proportional((rect.height() * 0.06).max(13.0)),
+        (rect.height() * 0.065).max(13.0),
+        10.0,
         Color32::WHITE,
+        Align::Center,
     );
 
+    let nxt_hdr_h = (rect.height() * 0.04).clamp(14.0, 24.0);
     let nxt_label = if stage.next_group_name.is_empty() {
         "NEXT (+1)".to_string()
     } else {
         format!("NEXT (+1) • {}", stage.next_group_name)
     };
-    painter.text(
-        next_rect.min + Vec2::splat(8.0),
+    let nxt_hdr_rect =
+        EguiRect::from_min_size(next_rect.min, Vec2::new(next_rect.width(), nxt_hdr_h));
+    painter.with_clip_rect(nxt_hdr_rect).text(
+        next_rect.min + Vec2::new(8.0, 4.0),
         Align2::LEFT_TOP,
         nxt_label,
         FontId::proportional((rect.height() * 0.028).max(9.0)),
         Color32::from_rgb(148, 163, 184),
     );
-    painter.text(
-        next_rect.center(),
-        Align2::CENTER_CENTER,
+    let nxt_body = EguiRect::from_min_max(
+        Pos2::new(next_rect.left() + 4.0, next_rect.top() + nxt_hdr_h),
+        Pos2::new(next_rect.right() - 4.0, next_rect.bottom() - 4.0),
+    );
+    paint_fitted_stage_text(
+        &painter,
+        ui.ctx(),
+        nxt_body,
         if stage.next_slide_text.is_empty() {
             "(End of Show)"
         } else {
             &stage.next_slide_text
         },
-        FontId::proportional((rect.height() * 0.04).max(11.0)),
+        (rect.height() * 0.042).max(11.0),
+        9.0,
         Color32::from_rgb(203, 213, 225),
+        Align::Center,
     );
 
-    painter.text(
-        notes_rect.min + Vec2::splat(8.0),
+    let notes_hdr_h = (rect.height() * 0.036).clamp(14.0, 22.0);
+    let notes_hdr_rect =
+        EguiRect::from_min_size(notes_rect.min, Vec2::new(notes_rect.width(), notes_hdr_h));
+    painter.with_clip_rect(notes_hdr_rect).text(
+        notes_rect.min + Vec2::new(8.0, 4.0),
         Align2::LEFT_TOP,
         "NOTES",
         FontId::proportional((rect.height() * 0.026).max(9.0)),
         Color32::from_rgb(148, 163, 184),
     );
-    painter.text(
-        notes_rect.center(),
-        Align2::CENTER_CENTER,
+    let notes_body = EguiRect::from_min_max(
+        Pos2::new(notes_rect.left() + 4.0, notes_rect.top() + notes_hdr_h),
+        Pos2::new(notes_rect.right() - 4.0, notes_rect.bottom() - 4.0),
+    );
+    paint_fitted_stage_text(
+        &painter,
+        ui.ctx(),
+        notes_body,
         if stage.slide_notes.is_empty() {
             "—"
         } else {
             &stage.slide_notes
         },
-        FontId::proportional((rect.height() * 0.032).max(10.0)),
+        (rect.height() * 0.034).max(10.0),
+        9.0,
         Color32::from_rgb(226, 232, 240),
+        Align::Center,
     );
 
     let timer_str = match stage.timer_remaining_secs {
         Some(s) => format!("{:02}:{:02}", s / 60, s % 60),
         None => "--:--".to_string(),
     };
-    painter.text(
+    let timer_px = (rect.height() * 0.065)
+        .min(timer_rect.height() * 0.55)
+        .max(12.0);
+    painter.with_clip_rect(timer_rect).text(
         timer_rect.center(),
         Align2::CENTER_CENTER,
         timer_str,
-        FontId::monospace((rect.height() * 0.065).max(14.0)),
+        FontId::monospace(timer_px),
         Color32::from_rgb(251, 191, 36),
     );
 
-    painter.text(
+    let clock_px = (rect.height() * 0.055)
+        .min(clock_rect.height() * 0.5)
+        .max(11.0);
+    painter.with_clip_rect(clock_rect).text(
         clock_rect.center(),
         Align2::CENTER_CENTER,
         wall_clock,
-        FontId::monospace((rect.height() * 0.055).max(12.0)),
+        FontId::monospace(clock_px),
         Color32::WHITE,
     );
 
@@ -570,13 +657,16 @@ pub fn render_stage_confidence_view(
         Stroke::new(1.2, Color32::from_rgb(239, 68, 68)),
         egui::StrokeKind::Inside,
     );
-    painter.text(
-        msg_rect.center(),
-        Align2::CENTER_CENTER,
+    paint_fitted_stage_text(
+        &painter,
+        ui.ctx(),
+        msg_rect.shrink(4.0),
         msg_active
             .map(|m| m.text.as_str())
             .unwrap_or("No stage alert"),
-        FontId::proportional((rect.height() * 0.045).max(11.0)),
+        (rect.height() * 0.045).max(11.0),
+        9.0,
         Color32::WHITE,
+        Align::Center,
     );
 }

@@ -81,6 +81,8 @@ fn harness_portable_vs_local_separation_and_atomic_recovery() {
         last_project_id: None,
         ui_theme: "dark".to_string(),
         session: None,
+        keybindings: souffleur_storage::layout::KeyBindingsConfig::default(),
+        output_routing: souffleur_storage::layout::OutputMonitorRouting::default(),
     };
     store
         .save_machine_local(&local_state)

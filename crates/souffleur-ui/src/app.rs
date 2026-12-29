@@ -14,21 +14,27 @@ use souffleur_control::{
 };
 use souffleur_core::ids::{GroupId, ItemId, OutputId};
 use souffleur_domain::overlay::Overlay;
-use souffleur_domain::project::Project;
+use souffleur_domain::project::{Project, ProjectItemKind};
 use souffleur_domain::show::{Show, ShowSummary};
 use souffleur_domain::template::Template;
 use souffleur_media::transport::PlaybackState;
 use souffleur_render_vk::monitors::enumerate_windows_monitors;
 use souffleur_storage::backup::BackupManifest;
-use souffleur_storage::layout::{MachineLocalState, UiSessionState, WindowBounds};
+use souffleur_storage::layout::{
+    DisplayAssignment, KeyBindingsConfig, MachineLocalState, OutputMonitorRouting, UiSessionState,
+    WindowBounds,
+};
 use souffleur_storage::store::StorageStore;
 
 use crate::canvas::{render_composed_frame, render_stage_confidence_view, TextureCache};
 use crate::drawer::{render_asset_drawer, DrawerState};
-use crate::shortcuts::{InputGuardState, KeyboardRouter, ShortcutAction, ShortcutKey};
+use crate::shortcuts::{
+    format_egui_key, resolve_group_jump_key, InputGuardState, KeyboardRouter, ShortcutAction,
+    ShortcutKey,
+};
 use crate::workspaces::{
-    render_history_controls, render_quick_search_modal, DrawerTab, QuickSearchState, UiTheme,
-    WorkspaceTab,
+    render_history_controls, render_import_show_modal, render_quick_search_modal, DrawerTab,
+    ImportShowModalState, QuickSearchState, UiTheme, WorkspaceTab,
 };
 use crate::ws_edit::{render_edit_workspace, EditWorkspaceState};
 use crate::ws_reflow::render_reflow_workspace;
@@ -73,6 +79,10 @@ pub struct OperatorApp {
     pub settings_ws: SettingsWorkspaceState,
     pub theme: UiTheme,
     pub quick_search: QuickSearchState,
+    pub import_modal: ImportShowModalState,
+    pub pending_add_new_show_to_project: bool,
+    pub keybindings: KeyBindingsConfig,
+    pub output_routing: OutputMonitorRouting,
     pub reflow_title: String,
     pub reflow_category: String,
     pub reflow_text: String,
@@ -167,6 +177,10 @@ impl OperatorApp {
             settings_ws: SettingsWorkspaceState::default(),
             theme: UiTheme::Dark,
             quick_search: QuickSearchState::default(),
+            import_modal: ImportShowModalState::default(),
+            pending_add_new_show_to_project: false,
+            keybindings: KeyBindingsConfig::default(),
+            output_routing: OutputMonitorRouting::default(),
             reflow_title: "New Song".to_string(),
             reflow_category: "Worship".to_string(),
             reflow_text: "[Verse 1]\nLine one\n\n[Chorus]\nRefrain".to_string(),
@@ -187,6 +201,8 @@ impl OperatorApp {
 
     /// Attaches machine-local storage for persisting window bounds and session state.
     pub fn attach_local_store(&mut self, store: StorageStore, state: MachineLocalState) {
+        self.keybindings = state.keybindings.clone();
+        self.output_routing = state.output_routing.clone();
         self.local_store = Some(store);
         self.local_state = state;
     }
@@ -239,6 +255,36 @@ impl OperatorApp {
             .and_then(|l| l.current_slide_index)
             .unwrap_or(0);
         let output_locked = self.live_state.as_ref().is_some_and(|l| l.output_locked);
+
+        self.local_state.keybindings = self.keybindings.clone();
+        self.local_state.output_routing = self.output_routing.clone();
+        self.local_state.display_assignments = [
+            (
+                self.audience_output.id,
+                self.output_routing.audience_monitor.as_deref(),
+            ),
+            (
+                self.broadcast_output.id,
+                self.output_routing.broadcast_monitor.as_deref(),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(output_id, mon_name)| {
+            let name = mon_name?;
+            let mon = self.monitors.iter().find(|m| m.name == name)?;
+            Some(DisplayAssignment {
+                output_id,
+                monitor_name: name.to_string(),
+                bounds: WindowBounds {
+                    x: mon.bounds.x,
+                    y: mon.bounds.y,
+                    width: mon.bounds.width,
+                    height: mon.bounds.height,
+                    maximized: false,
+                },
+            })
+        })
+        .collect();
 
         self.local_state.session = Some(UiSessionState {
             active_tab: self.active_tab.as_key().to_string(),
@@ -381,14 +427,63 @@ impl OperatorApp {
 
     /// Executes a [`Command`] through [`ControlSurface`] and refreshes UI state.
     pub fn dispatch(&mut self, command: Command) {
+        let is_new_show_cmd = matches!(
+            command,
+            Command::CreateShow { .. }
+                | Command::ImportPlainTextLyrics { .. }
+                | Command::ImportTextFile { .. }
+                | Command::ImportPdfShow { .. }
+        );
+        let prev_show_ids: std::collections::HashSet<_> = self.shows.iter().map(|s| s.id).collect();
+        let mut import_err = false;
+
         match self.surface.execute(command) {
             Ok(_) => {
                 self.last_error = None;
                 self.refresh_from_surface();
+                if is_new_show_cmd {
+                    if let Some(new_id) = self
+                        .shows
+                        .iter()
+                        .find(|s| !prev_show_ids.contains(&s.id))
+                        .map(|s| s.id)
+                    {
+                        let _ = self.surface.execute(Command::ActivateShow {
+                            show_id: new_id,
+                            layout_override: None,
+                            project_item_id: None,
+                        });
+                        if self.pending_add_new_show_to_project {
+                            self.pending_add_new_show_to_project = false;
+                            if let Some(project_id) = self
+                                .show_ws
+                                .selected_project_id
+                                .or_else(|| self.projects.first().map(|p| p.id))
+                            {
+                                let _ = self.surface.execute(Command::AddProjectItem {
+                                    project_id,
+                                    item: ProjectItemKind::Show {
+                                        show_id: new_id,
+                                        layout_override: None,
+                                    },
+                                });
+                            }
+                        }
+                        self.refresh_from_surface();
+                    }
+                }
             }
             Err(err) => {
+                import_err = is_new_show_cmd;
                 self.last_error = Some(err.to_string());
+                if is_new_show_cmd {
+                    self.pending_add_new_show_to_project = false;
+                }
             }
+        }
+        if import_err {
+            self.import_modal.error = self.last_error.clone();
+            self.import_modal.open = true;
         }
     }
 
@@ -397,7 +492,7 @@ impl OperatorApp {
         let guard = InputGuardState {
             text_input_focused,
             ime_composing: self.ime_composing,
-            modal_open: self.quick_search.open,
+            modal_open: self.quick_search.open || self.import_modal.open,
         };
         let group_shortcuts: Vec<(char, GroupId)> = self
             .active_show
@@ -411,6 +506,51 @@ impl OperatorApp {
             .unwrap_or_default();
 
         match KeyboardRouter::route(key, guard, &group_shortcuts) {
+            Some(ShortcutAction::Execute(cmd)) => {
+                self.dispatch(*cmd);
+                true
+            }
+            Some(ShortcutAction::ToggleQuickSearch) => {
+                self.quick_search.open = !self.quick_search.open;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Routes a named keypress through the active [`KeyBindingsConfig`].
+    pub fn handle_shortcut_key_name(
+        &mut self,
+        key_name: &str,
+        ctrl: bool,
+        text_input_focused: bool,
+    ) -> bool {
+        let guard = InputGuardState {
+            text_input_focused,
+            ime_composing: self.ime_composing,
+            modal_open: self.quick_search.open || self.import_modal.open,
+        };
+        let group_bindings: Vec<(String, GroupId)> = self
+            .active_show
+            .as_ref()
+            .map(|show| {
+                show.groups
+                    .values()
+                    .filter_map(|g| {
+                        resolve_group_jump_key(&g.name, g.shortcut, &self.keybindings)
+                            .map(|k| (k, g.id))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        match KeyboardRouter::route_with_bindings(
+            key_name,
+            ctrl,
+            guard,
+            &self.keybindings,
+            &group_bindings,
+        ) {
             Some(ShortcutAction::Execute(cmd)) => {
                 self.dispatch(*cmd);
                 true
@@ -442,8 +582,10 @@ impl OperatorApp {
         }
 
         let text_focused = ctx.wants_keyboard_input()
-            || (self.active_tab == WorkspaceTab::Edit && self.edit_ws.editing_item_id.is_some());
-        let mut detected_keys: Vec<ShortcutKey> = Vec::new();
+            || (self.active_tab == WorkspaceTab::Edit && self.edit_ws.editing_item_id.is_some())
+            || (self.active_tab == WorkspaceTab::Settings
+                && self.settings_ws.capturing_binding.is_some());
+        let mut detected_keys: Vec<(&'static str, bool)> = Vec::new();
         ctx.input(|i| {
             for event in &i.events {
                 if let egui::Event::Ime(ime) = event {
@@ -456,58 +598,21 @@ impl OperatorApp {
                         }
                     }
                 }
-            }
-            if i.key_pressed(egui::Key::ArrowRight) {
-                detected_keys.push(ShortcutKey::ArrowRight);
-            }
-            if i.key_pressed(egui::Key::ArrowLeft) {
-                detected_keys.push(ShortcutKey::ArrowLeft);
-            }
-            if i.key_pressed(egui::Key::Space) {
-                detected_keys.push(ShortcutKey::Space);
-            }
-            if i.key_pressed(egui::Key::Escape) {
-                detected_keys.push(ShortcutKey::Escape);
-            }
-            if i.key_pressed(egui::Key::F1) {
-                detected_keys.push(ShortcutKey::F1);
-            }
-            if i.key_pressed(egui::Key::F2) {
-                detected_keys.push(ShortcutKey::F2);
-            }
-            if i.key_pressed(egui::Key::F3) {
-                detected_keys.push(ShortcutKey::F3);
-            }
-            if i.key_pressed(egui::Key::F4) {
-                detected_keys.push(ShortcutKey::F4);
-            }
-            if i.modifiers.ctrl && i.key_pressed(egui::Key::K) {
-                detected_keys.push(ShortcutKey::CtrlK);
-            }
-            if i.modifiers.ctrl && i.key_pressed(egui::Key::Z) {
-                detected_keys.push(ShortcutKey::CtrlZ);
-            }
-            if i.modifiers.ctrl && i.key_pressed(egui::Key::Y) {
-                detected_keys.push(ShortcutKey::CtrlY);
-            }
-            if !i.modifiers.ctrl && !i.modifiers.alt && !i.modifiers.command {
-                for (key, ch) in [
-                    (egui::Key::V, 'V'),
-                    (egui::Key::C, 'C'),
-                    (egui::Key::B, 'B'),
-                    (egui::Key::P, 'P'),
-                    (egui::Key::I, 'I'),
-                    (egui::Key::O, 'O'),
-                    (egui::Key::T, 'T'),
-                ] {
-                    if i.key_pressed(key) {
-                        detected_keys.push(ShortcutKey::GroupChar(ch));
+                if let egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } = event
+                {
+                    if let Some(name) = format_egui_key(*key) {
+                        detected_keys.push((name, modifiers.ctrl || modifiers.command));
                     }
                 }
             }
         });
-        for key in detected_keys {
-            self.handle_shortcut(key, text_focused);
+        for (key_name, ctrl) in detected_keys {
+            self.handle_shortcut_key_name(key_name, ctrl, text_focused);
         }
 
         let now_secs = SystemTime::now()
@@ -542,13 +647,32 @@ impl OperatorApp {
                 }
                 ui.separator();
                 render_history_controls(ui, self.history, &mut pending_commands);
+                if ui.button("+ New / Import").clicked() {
+                    self.import_modal.open = true;
+                    self.import_modal.error = None;
+                }
                 if ui.button("Quick Search (Ctrl+K)").clicked() {
                     self.quick_search.open = !self.quick_search.open;
                 }
                 ui.separator();
-                ui.toggle_value(&mut self.audience_window_open, "Audience Output");
-                ui.toggle_value(&mut self.broadcast_window_open, "Broadcast Output");
-                ui.toggle_value(&mut self.stage_window_open, "Stage Output");
+                let aud_tip = match &self.output_routing.audience_monitor {
+                    Some(m) => format!("Borderless fullscreen on {m}"),
+                    None => "Separate window (configure monitor in Settings)".to_string(),
+                };
+                ui.toggle_value(&mut self.audience_window_open, "Audience Output")
+                    .on_hover_text(aud_tip);
+                let bcast_tip = match &self.output_routing.broadcast_monitor {
+                    Some(m) => format!("Borderless fullscreen on {m}"),
+                    None => "Separate window (configure monitor in Settings)".to_string(),
+                };
+                ui.toggle_value(&mut self.broadcast_window_open, "Broadcast Output")
+                    .on_hover_text(bcast_tip);
+                let stage_tip = match &self.output_routing.stage_monitor {
+                    Some(m) => format!("Borderless fullscreen on {m}"),
+                    None => "Separate window (configure monitor in Settings)".to_string(),
+                };
+                ui.toggle_value(&mut self.stage_window_open, "Stage Output")
+                    .on_hover_text(stage_tip);
                 let drawer_label = if self.drawer_open {
                     "Hide Drawer"
                 } else {
@@ -580,6 +704,7 @@ impl OperatorApp {
                         self.live_state.as_ref(),
                         cache_dir,
                         &mut self.textures,
+                        &mut self.import_modal.open,
                         &mut pending_commands,
                     );
                 });
@@ -597,9 +722,11 @@ impl OperatorApp {
                 &self.played_items,
                 self.audience_frame.as_ref(),
                 self.broadcast_frame.as_ref(),
+                &self.keybindings,
                 timer_remaining,
                 &wall_clock,
                 &mut self.textures,
+                &mut self.import_modal.open,
                 &mut pending_commands,
             ),
             WorkspaceTab::Edit => render_edit_workspace(
@@ -634,7 +761,9 @@ impl OperatorApp {
                 self.status.as_ref(),
                 self.storage_info.as_ref(),
                 &self.backups,
-                &self.monitors,
+                &mut self.monitors,
+                &mut self.output_routing,
+                &mut self.keybindings,
                 &mut self.audience_output,
                 &mut self.broadcast_output,
                 &mut self.audience_window_open,
@@ -651,6 +780,9 @@ impl OperatorApp {
             &self.shows,
             &mut pending_commands,
         );
+        if render_import_show_modal(ctx, &mut self.import_modal, &mut pending_commands) {
+            self.pending_add_new_show_to_project = true;
+        }
 
         for cmd in pending_commands {
             self.dispatch(cmd);
@@ -693,14 +825,18 @@ impl OperatorApp {
         wall_clock: &str,
         flash_on: bool,
     ) {
+        let ppp = ctx.pixels_per_point();
+
         if self.audience_window_open {
             let mut open = true;
             let frame_opt = self.audience_frame.clone();
+            let mon_name = self.output_routing.audience_monitor.as_deref();
+            let assigned = mon_name.and_then(|n| self.monitors.iter().find(|m| m.name == n));
+            let (builder, _) =
+                resolve_output_viewport_spec("souffleur — Audience Output", false, assigned, ppp);
             ctx.show_viewport_immediate(
-                egui::ViewportId::from_hash_of("souffleur_audience_output"),
-                egui::ViewportBuilder::default()
-                    .with_title("souffleur — Audience Output")
-                    .with_inner_size([960.0, 540.0]),
+                egui::ViewportId::from_hash_of(("souffleur_audience_output", mon_name)),
+                builder,
                 |ctx, _class| {
                     if ctx.input(|i| i.viewport().close_requested()) {
                         open = false;
@@ -731,12 +867,17 @@ impl OperatorApp {
         if self.broadcast_window_open {
             let mut open = true;
             let frame_opt = self.broadcast_frame.clone();
+            let mon_name = self.output_routing.broadcast_monitor.as_deref();
+            let assigned = mon_name.and_then(|n| self.monitors.iter().find(|m| m.name == n));
+            let (builder, _) = resolve_output_viewport_spec(
+                "souffleur — Broadcast Lower-Third (Alpha)",
+                true,
+                assigned,
+                ppp,
+            );
             ctx.show_viewport_immediate(
-                egui::ViewportId::from_hash_of("souffleur_broadcast_output"),
-                egui::ViewportBuilder::default()
-                    .with_title("souffleur — Broadcast Lower-Third (Alpha)")
-                    .with_inner_size([960.0, 540.0])
-                    .with_transparent(true),
+                egui::ViewportId::from_hash_of(("souffleur_broadcast_output", mon_name)),
+                builder,
                 |ctx, _class| {
                     if ctx.input(|i| i.viewport().close_requested()) {
                         open = false;
@@ -767,11 +908,17 @@ impl OperatorApp {
         if self.stage_window_open {
             let mut open = true;
             let stage_opt = self.stage_snapshot.clone();
+            let mon_name = self.output_routing.stage_monitor.as_deref();
+            let assigned = mon_name.and_then(|n| self.monitors.iter().find(|m| m.name == n));
+            let (builder, _) = resolve_output_viewport_spec(
+                "souffleur — Stage Confidence Display",
+                false,
+                assigned,
+                ppp,
+            );
             ctx.show_viewport_immediate(
-                egui::ViewportId::from_hash_of("souffleur_stage_output"),
-                egui::ViewportBuilder::default()
-                    .with_title("souffleur — Stage Confidence Display")
-                    .with_inner_size([960.0, 540.0]),
+                egui::ViewportId::from_hash_of(("souffleur_stage_output", mon_name)),
+                builder,
                 |ctx, _class| {
                     if ctx.input(|i| i.viewport().close_requested()) {
                         open = false;
@@ -790,6 +937,34 @@ impl OperatorApp {
                 self.stage_window_open = false;
             }
         }
+    }
+}
+
+/// Builds a secondary output [`egui::ViewportBuilder`] for either borderless fullscreen
+/// on an assigned physical monitor or a fallback separate window when unassigned.
+pub fn resolve_output_viewport_spec(
+    title: &str,
+    transparent: bool,
+    assigned_monitor: Option<&MonitorInfo>,
+    pixels_per_point: f32,
+) -> (egui::ViewportBuilder, bool) {
+    let mut builder = egui::ViewportBuilder::default().with_title(title);
+    if transparent {
+        builder = builder.with_transparent(true);
+    }
+    if let Some(mon) = assigned_monitor {
+        let ppp = pixels_per_point.max(0.5);
+        builder = builder
+            .with_decorations(false)
+            .with_position([mon.bounds.x as f32 / ppp, mon.bounds.y as f32 / ppp])
+            .with_inner_size([
+                (mon.bounds.width as f32 / ppp).max(320.0),
+                (mon.bounds.height as f32 / ppp).max(240.0),
+            ])
+            .with_always_on_top();
+        (builder, true)
+    } else {
+        (builder.with_inner_size([960.0, 540.0]), false)
     }
 }
 

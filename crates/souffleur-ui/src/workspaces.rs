@@ -262,3 +262,304 @@ pub fn render_history_controls(
         commands.push(Command::Redo);
     }
 }
+
+/// Active tab inside the Create / Import Show modal.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum ImportShowTab {
+    #[default]
+    Blank,
+    Lyrics,
+    File,
+}
+
+/// State for the Create / Import Song or Show modal dialog.
+#[derive(Clone, Debug)]
+pub struct ImportShowModalState {
+    pub open: bool,
+    pub tab: ImportShowTab,
+    pub title: String,
+    pub category: String,
+    pub lyrics_text: String,
+    pub file_path: String,
+    pub add_to_active_project: bool,
+    pub error: Option<String>,
+}
+
+impl Default for ImportShowModalState {
+    fn default() -> Self {
+        Self {
+            open: false,
+            tab: ImportShowTab::Blank,
+            title: String::new(),
+            category: "Song".to_string(),
+            lyrics_text: "[Verse 1]\nLine one\nLine two\n\n[Chorus]\nRefrain".to_string(),
+            file_path: String::new(),
+            add_to_active_project: true,
+            error: None,
+        }
+    }
+}
+
+#[cfg(windows)]
+fn browse_song_or_pdf_file() -> Option<String> {
+    use std::ffi::c_void;
+    use std::mem::{size_of, zeroed};
+
+    #[repr(C)]
+    #[allow(non_snake_case)]
+    struct OpenFileNameW {
+        lStructSize: u32,
+        hwndOwner: *mut c_void,
+        hInstance: *mut c_void,
+        lpstrFilter: *const u16,
+        lpstrCustomFilter: *mut u16,
+        nMaxCustFilter: u32,
+        nFilterIndex: u32,
+        lpstrFile: *mut u16,
+        nMaxFile: u32,
+        lpstrFileTitle: *mut u16,
+        nMaxFileTitle: u32,
+        lpstrInitialDir: *const u16,
+        lpstrTitle: *const u16,
+        Flags: u32,
+        nFileOffset: u16,
+        nFileExtension: u16,
+        lpstrDefExt: *const u16,
+        lCustData: isize,
+        lpfnHook: *mut c_void,
+        lpTemplateName: *const u16,
+        pvReserved: *mut c_void,
+        dwReserved: u32,
+        FlagsEx: u32,
+    }
+
+    #[link(name = "comdlg32")]
+    extern "system" {
+        fn GetOpenFileNameW(lpofn: *mut OpenFileNameW) -> i32;
+    }
+
+    const OFN_FILEMUSTEXIST: u32 = 0x0000_1000;
+    const OFN_PATHMUSTEXIST: u32 = 0x0000_0800;
+    const OFN_NOCHANGEDIR: u32 = 0x0000_0008;
+
+    let filter: Vec<u16> = "Lyrics / PDF (*.txt;*.pdf)\0*.txt;*.pdf\0All Files (*.*)\0*.*\0\0"
+        .encode_utf16()
+        .collect();
+    let title: Vec<u16> = "Import Lyrics (.txt) or PDF\0".encode_utf16().collect();
+    let mut buf = vec![0u16; 1024];
+
+    let mut ofn: OpenFileNameW = unsafe { zeroed() };
+    ofn.lStructSize = size_of::<OpenFileNameW>() as u32;
+    ofn.lpstrFilter = filter.as_ptr();
+    ofn.nFilterIndex = 1;
+    ofn.lpstrFile = buf.as_mut_ptr();
+    ofn.nMaxFile = buf.len() as u32;
+    ofn.lpstrTitle = title.as_ptr();
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+    // SAFETY: `ofn` and all pointed buffers remain valid for the synchronous dialog call.
+    if unsafe { GetOpenFileNameW(&mut ofn) } != 0 {
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let chosen = String::from_utf16_lossy(&buf[..len]);
+        if !chosen.is_empty() {
+            return Some(chosen);
+        }
+    }
+    None
+}
+
+#[cfg(not(windows))]
+fn browse_song_or_pdf_file() -> Option<String> {
+    None
+}
+
+/// Renders the Create / Import Song or Show modal dialog.
+/// Returns `true` when a show-creation/import command was emitted with `add_to_active_project`.
+pub fn render_import_show_modal(
+    ctx: &egui::Context,
+    state: &mut ImportShowModalState,
+    commands: &mut Vec<Command>,
+) -> bool {
+    if !state.open {
+        return false;
+    }
+
+    let mut queued_add_to_project = false;
+    let mut close_now = false;
+
+    egui::Window::new("Create / Import Song or Show")
+        .collapsible(false)
+        .resizable(true)
+        .default_width(480.0)
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                if ui
+                    .selectable_label(state.tab == ImportShowTab::Blank, "Blank Show / Song")
+                    .clicked()
+                {
+                    state.tab = ImportShowTab::Blank;
+                    state.error = None;
+                }
+                if ui
+                    .selectable_label(state.tab == ImportShowTab::Lyrics, "Paste Lyrics")
+                    .clicked()
+                {
+                    state.tab = ImportShowTab::Lyrics;
+                    state.error = None;
+                }
+                if ui
+                    .selectable_label(
+                        state.tab == ImportShowTab::File,
+                        "Import File (.txt / .pdf)",
+                    )
+                    .clicked()
+                {
+                    state.tab = ImportShowTab::File;
+                    state.error = None;
+                }
+            });
+            ui.separator();
+
+            ui.horizontal(|ui| {
+                ui.label("Title:");
+                ui.add(
+                    egui::TextEdit::singleline(&mut state.title)
+                        .desired_width(220.0)
+                        .hint_text("Amazing Grace"),
+                );
+                ui.label("Category:");
+                for cat in ["Song", "Worship", "Sermon", "Announcement", "General"] {
+                    if ui.selectable_label(state.category == cat, cat).clicked() {
+                        state.category = cat.to_string();
+                    }
+                }
+            });
+
+            ui.checkbox(
+                &mut state.add_to_active_project,
+                "Add to active project playlist",
+            );
+            ui.separator();
+
+            match state.tab {
+                ImportShowTab::Blank => {
+                    ui.label("Creates a new show with a starter slide ready for inline Edit.");
+                    if ui.button("Create Blank Show").clicked() {
+                        let title = if state.title.trim().is_empty() {
+                            "Untitled Show".to_string()
+                        } else {
+                            state.title.trim().to_string()
+                        };
+                        commands.push(Command::CreateShow {
+                            title,
+                            category: state.category.clone(),
+                        });
+                        queued_add_to_project = state.add_to_active_project;
+                        state.title.clear();
+                        close_now = true;
+                    }
+                }
+                ImportShowTab::Lyrics => {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Insert Header:");
+                        for hdr in ["[Verse 1]", "[Chorus]", "[Pre-Chorus]", "[Bridge]", "[Tag]"] {
+                            if ui.small_button(hdr).clicked() {
+                                if !state.lyrics_text.ends_with('\n')
+                                    && !state.lyrics_text.is_empty()
+                                {
+                                    state.lyrics_text.push('\n');
+                                }
+                                state.lyrics_text.push_str(&format!("\n{hdr}\n"));
+                            }
+                        }
+                    });
+                    ui.add(
+                        egui::TextEdit::multiline(&mut state.lyrics_text)
+                            .desired_rows(8)
+                            .desired_width(f32::INFINITY),
+                    );
+                    if ui.button("Create Show from Lyrics").clicked() {
+                        let title = if state.title.trim().is_empty() {
+                            "Imported Lyrics".to_string()
+                        } else {
+                            state.title.trim().to_string()
+                        };
+                        commands.push(Command::ImportPlainTextLyrics {
+                            title,
+                            category: state.category.clone(),
+                            text: state.lyrics_text.clone(),
+                        });
+                        queued_add_to_project = state.add_to_active_project;
+                        state.title.clear();
+                        close_now = true;
+                    }
+                }
+                ImportShowTab::File => {
+                    ui.horizontal(|ui| {
+                        ui.label("File:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut state.file_path)
+                                .desired_width(280.0)
+                                .hint_text("C:\\path\\to\\song.txt or slides.pdf"),
+                        );
+                        if ui.button("Browse...").clicked() {
+                            if let Some(chosen) = browse_song_or_pdf_file() {
+                                if state.title.trim().is_empty() {
+                                    if let Some(stem) = std::path::Path::new(&chosen)
+                                        .file_stem()
+                                        .and_then(|s| s.to_str())
+                                    {
+                                        state.title = stem.to_string();
+                                    }
+                                }
+                                state.file_path = chosen;
+                                state.error = None;
+                            }
+                        }
+                    });
+                    if ui.button("Import File").clicked() {
+                        let path_trimmed = state.file_path.trim().to_string();
+                        if path_trimmed.is_empty() {
+                            state.error =
+                                Some("Choose or enter a .txt or .pdf file path.".to_string());
+                        } else {
+                            let is_pdf = std::path::Path::new(&path_trimmed)
+                                .extension()
+                                .and_then(|e| e.to_str())
+                                .is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+                            let title = state.title.trim().to_string();
+                            if is_pdf {
+                                commands.push(Command::ImportPdfShow {
+                                    path: path_trimmed,
+                                    title,
+                                });
+                            } else {
+                                commands.push(Command::ImportTextFile {
+                                    path: path_trimmed,
+                                    title,
+                                    category: state.category.clone(),
+                                });
+                            }
+                            queued_add_to_project = state.add_to_active_project;
+                            state.title.clear();
+                            close_now = true;
+                        }
+                    }
+                }
+            }
+
+            if let Some(err) = &state.error {
+                ui.colored_label(Color32::LIGHT_RED, err);
+            }
+
+            ui.separator();
+            if ui.button("Close").clicked() {
+                close_now = true;
+            }
+        });
+
+    if close_now {
+        state.open = false;
+    }
+    queued_add_to_project
+}

@@ -794,6 +794,291 @@ impl ControlSurface for AppRuntime {
                     &mut emitted,
                 );
             }
+            Command::AddSlide {
+                show_id,
+                group_id,
+                text,
+            } => {
+                let mut next_doc = guard.document.clone();
+                let show = next_doc
+                    .shows
+                    .get_mut(&show_id)
+                    .ok_or_else(|| ControlError::NotFound(format!("show {show_id}")))?;
+                let group = show
+                    .groups
+                    .get_mut(&group_id)
+                    .ok_or_else(|| ControlError::NotFound(format!("group {group_id}")))?;
+                group
+                    .child_slides
+                    .push(souffleur_domain::show::Slide::with_text(text));
+                show.metadata.modified_at_unix = now_unix;
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Add slide",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
+            Command::InsertSlide {
+                show_id,
+                group_id,
+                after_slide_id,
+                slide,
+            } => {
+                let mut next_doc = guard.document.clone();
+                let show = next_doc
+                    .shows
+                    .get_mut(&show_id)
+                    .ok_or_else(|| ControlError::NotFound(format!("show {show_id}")))?;
+                let group = show
+                    .groups
+                    .get_mut(&group_id)
+                    .ok_or_else(|| ControlError::NotFound(format!("group {group_id}")))?;
+                match after_slide_id {
+                    Some(target_id) if group.parent_slide.id == target_id => {
+                        group.child_slides.insert(0, slide);
+                    }
+                    Some(target_id) => {
+                        if let Some(pos) = group.child_slides.iter().position(|s| s.id == target_id)
+                        {
+                            group.child_slides.insert(pos + 1, slide);
+                        } else {
+                            group.child_slides.push(slide);
+                        }
+                    }
+                    None => {
+                        group.child_slides.push(slide);
+                    }
+                }
+                show.metadata.modified_at_unix = now_unix;
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Insert slide",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
+            Command::RemoveSlide {
+                show_id,
+                group_id,
+                slide_id,
+            } => {
+                let mut next_doc = guard.document.clone();
+                let show = next_doc
+                    .shows
+                    .get_mut(&show_id)
+                    .ok_or_else(|| ControlError::NotFound(format!("show {show_id}")))?;
+                let only_slide_in_group = {
+                    let group = show
+                        .groups
+                        .get(&group_id)
+                        .ok_or_else(|| ControlError::NotFound(format!("group {group_id}")))?;
+                    group.parent_slide.id == slide_id && group.child_slides.is_empty()
+                };
+                if only_slide_in_group {
+                    if show.groups.len() <= 1 {
+                        return Err(ControlError::InvalidState(
+                            "cannot remove the only slide in a show".to_string(),
+                        ));
+                    }
+                    show.groups.remove(&group_id);
+                    for layout in show.layouts.values_mut() {
+                        layout.entries.retain(|e| e.group_id != group_id);
+                    }
+                } else {
+                    let group = show
+                        .groups
+                        .get_mut(&group_id)
+                        .ok_or_else(|| ControlError::NotFound(format!("group {group_id}")))?;
+                    if group.parent_slide.id == slide_id {
+                        group.parent_slide = group.child_slides.remove(0);
+                    } else {
+                        let before = group.child_slides.len();
+                        group.child_slides.retain(|s| s.id != slide_id);
+                        if group.child_slides.len() == before {
+                            return Err(ControlError::NotFound(format!("slide {slide_id}")));
+                        }
+                    }
+                }
+                show.metadata.modified_at_unix = now_unix;
+                let total_slides = show.resolve_layout(guard.active_layout_override).len();
+                if guard.active_show_id == Some(show_id) {
+                    if total_slides == 0 {
+                        guard.current_slide_index = None;
+                    } else if let Some(idx) = guard.current_slide_index {
+                        if idx >= total_slides {
+                            guard.current_slide_index = Some(total_slides - 1);
+                        }
+                    }
+                }
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Remove slide",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
+            Command::AddSlideGroup {
+                show_id,
+                name,
+                color,
+                shortcut,
+                initial_text,
+            } => {
+                let trimmed = name.trim().to_string();
+                if trimmed.is_empty() {
+                    return Err(ControlError::InvalidRequest(
+                        "group name must not be empty".to_string(),
+                    ));
+                }
+                let mut next_doc = guard.document.clone();
+                let show = next_doc
+                    .shows
+                    .get_mut(&show_id)
+                    .ok_or_else(|| ControlError::NotFound(format!("show {show_id}")))?;
+                let gid = souffleur_core::ids::GroupId::new();
+                show.groups.insert(
+                    gid,
+                    souffleur_domain::show::SlideGroup {
+                        id: gid,
+                        name: trimmed,
+                        color,
+                        shortcut: shortcut.map(|c| c.to_ascii_uppercase()),
+                        global_group_id: None,
+                        parent_slide: souffleur_domain::show::Slide::with_text(initial_text),
+                        child_slides: Vec::new(),
+                    },
+                );
+                let active_lid = show.active_layout_id;
+                let target_lid = if show.layouts.contains_key(&active_lid) {
+                    Some(active_lid)
+                } else {
+                    show.layouts.keys().next().copied()
+                };
+                if let Some(layout) = target_lid.and_then(|lid| show.layouts.get_mut(&lid)) {
+                    layout.entries.push(souffleur_domain::show::LayoutEntry {
+                        group_id: gid,
+                        slide_attachments: BTreeMap::new(),
+                    });
+                }
+                show.metadata.modified_at_unix = now_unix;
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Add slide group",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
+            Command::SetGroupShortcut {
+                show_id,
+                group_id,
+                shortcut,
+            } => {
+                let mut next_doc = guard.document.clone();
+                let show = next_doc
+                    .shows
+                    .get_mut(&show_id)
+                    .ok_or_else(|| ControlError::NotFound(format!("show {show_id}")))?;
+                let group = show
+                    .groups
+                    .get_mut(&group_id)
+                    .ok_or_else(|| ControlError::NotFound(format!("group {group_id}")))?;
+                group.shortcut = shortcut.map(|c| c.to_ascii_uppercase());
+                show.metadata.modified_at_unix = now_unix;
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Set group shortcut",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
+            Command::ImportTextFile {
+                path,
+                title,
+                category,
+            } => {
+                const MAX_TEXT_IMPORT_BYTES: u64 = 4 * 1024 * 1024;
+                let file_path = std::path::Path::new(&path);
+                let meta = std::fs::metadata(file_path).map_err(|e| {
+                    ControlError::InvalidRequest(format!("cannot read '{path}': {e}"))
+                })?;
+                if meta.len() > MAX_TEXT_IMPORT_BYTES {
+                    return Err(ControlError::InvalidRequest(format!(
+                        "text file exceeds {MAX_TEXT_IMPORT_BYTES} bytes limit"
+                    )));
+                }
+                let text = std::fs::read_to_string(file_path).map_err(|e| {
+                    ControlError::InvalidRequest(format!("cannot read UTF-8 text '{path}': {e}"))
+                })?;
+                let derived_title = if title.trim().is_empty() {
+                    file_path
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("Imported Song")
+                        .to_string()
+                } else {
+                    title.trim().to_string()
+                };
+                let show = souffleur_storage::import_text::import_plain_text_lyrics(
+                    &derived_title,
+                    if category.trim().is_empty() {
+                        "General"
+                    } else {
+                        category.trim()
+                    },
+                    &text,
+                    now_unix,
+                )
+                .map_err(|e| ControlError::InvalidRequest(e.to_string()))?;
+                let mut next_doc = guard.document.clone();
+                next_doc.shows.insert(show.id, show);
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Import text file",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
+            Command::ImportPdfShow { path, title } => {
+                let file_path = std::path::Path::new(&path);
+                let derived_title = if title.trim().is_empty() {
+                    file_path
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("Imported PDF")
+                        .to_string()
+                } else {
+                    title.trim().to_string()
+                };
+                let show = souffleur_storage::import_pdf::import_pdf_as_show_slides(
+                    file_path,
+                    &derived_title,
+                    now_unix,
+                )
+                .map_err(|e| ControlError::InvalidRequest(e.to_string()))?;
+                let mut next_doc = guard.document.clone();
+                next_doc.shows.insert(show.id, show);
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Import PDF show",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
             Command::AddSlideItem {
                 show_id,
                 group_id,

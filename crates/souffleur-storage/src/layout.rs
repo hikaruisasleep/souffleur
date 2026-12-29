@@ -3,6 +3,8 @@
 use std::fs;
 use std::path::PathBuf;
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use souffleur_core::ids::{LayoutId, OutputId, ProjectId, ShowId};
 
@@ -128,6 +130,56 @@ impl Default for UiSessionState {
     }
 }
 
+/// Persisted customizable operator keyboard shortcuts (machine-local).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyBindingsConfig {
+    pub next_slide: String,
+    pub next_slide_alt: String,
+    pub previous_slide: String,
+    pub clear_all: String,
+    pub clear_background: String,
+    pub clear_slide: String,
+    pub clear_overlays: String,
+    pub clear_audio: String,
+    pub section_jump_keys: BTreeMap<String, String>,
+}
+
+impl Default for KeyBindingsConfig {
+    fn default() -> Self {
+        let mut section_jump_keys = BTreeMap::new();
+        for (name, key) in [
+            ("Verse", "V"),
+            ("Chorus", "C"),
+            ("Bridge", "B"),
+            ("Pre-Chorus", "P"),
+            ("Intro", "I"),
+            ("Outro", "O"),
+            ("Tag", "T"),
+        ] {
+            section_jump_keys.insert(name.to_string(), key.to_string());
+        }
+        Self {
+            next_slide: "ArrowRight".to_string(),
+            next_slide_alt: "Space".to_string(),
+            previous_slide: "ArrowLeft".to_string(),
+            clear_all: "Escape".to_string(),
+            clear_background: "F1".to_string(),
+            clear_slide: "F2".to_string(),
+            clear_overlays: "F3".to_string(),
+            clear_audio: "F4".to_string(),
+            section_jump_keys,
+        }
+    }
+}
+
+/// Persisted multi-monitor output routing (monitor display name per output role).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutputMonitorRouting {
+    pub audience_monitor: Option<String>,
+    pub broadcast_monitor: Option<String>,
+    pub stage_monitor: Option<String>,
+}
+
 /// Machine-local state strictly excluded from portable user data.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MachineLocalState {
@@ -137,6 +189,10 @@ pub struct MachineLocalState {
     pub ui_theme: String,
     #[serde(default)]
     pub session: Option<UiSessionState>,
+    #[serde(default)]
+    pub keybindings: KeyBindingsConfig,
+    #[serde(default)]
+    pub output_routing: OutputMonitorRouting,
 }
 
 impl Default for MachineLocalState {
@@ -147,6 +203,8 @@ impl Default for MachineLocalState {
             last_project_id: None,
             ui_theme: "dark".to_string(),
             session: None,
+            keybindings: KeyBindingsConfig::default(),
+            output_routing: OutputMonitorRouting::default(),
         }
     }
 }

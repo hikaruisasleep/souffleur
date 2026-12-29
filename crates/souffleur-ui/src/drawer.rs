@@ -25,6 +25,7 @@ use crate::workspaces::DrawerTab;
 pub struct DrawerState {
     pub show_search: String,
     pub new_show_title: String,
+    pub new_show_category: String,
     pub media_folder_input: String,
     pub media_entries: Vec<MediaEntry>,
     pub media_scan_error: Option<String>,
@@ -45,6 +46,7 @@ impl Default for DrawerState {
         Self {
             show_search: String::new(),
             new_show_title: String::new(),
+            new_show_category: "Song".to_string(),
             media_folder_input: ".".to_string(),
             media_entries: Vec::new(),
             media_scan_error: None,
@@ -82,6 +84,7 @@ pub fn render_asset_drawer(
     live_state: Option<&LiveStateSnapshot>,
     thumb_cache_dir: PathBuf,
     textures: &mut TextureCache,
+    open_import_modal: &mut bool,
     commands: &mut Vec<Command>,
 ) {
     ui.horizontal(|ui| {
@@ -98,12 +101,28 @@ pub fn render_asset_drawer(
 
     egui::ScrollArea::vertical().show(ui, |ui| match drawer_tab {
         DrawerTab::Shows => {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Filter:");
-                ui.text_edit_singleline(&mut state.show_search);
+                ui.add(
+                    egui::TextEdit::singleline(&mut state.show_search)
+                        .desired_width(130.0)
+                        .hint_text("Search shows..."),
+                );
                 ui.separator();
-                ui.text_edit_singleline(&mut state.new_show_title);
-                if ui.button("+ Create Show").clicked() {
+                ui.add(
+                    egui::TextEdit::singleline(&mut state.new_show_title)
+                        .desired_width(140.0)
+                        .hint_text("New song/show title"),
+                );
+                for cat in ["Song", "Worship", "Sermon", "General"] {
+                    if ui
+                        .selectable_label(state.new_show_category == cat, cat)
+                        .clicked()
+                    {
+                        state.new_show_category = cat.to_string();
+                    }
+                }
+                if ui.button("+ Create").clicked() {
                     let title = if state.new_show_title.trim().is_empty() {
                         "New Show".to_string()
                     } else {
@@ -111,9 +130,12 @@ pub fn render_asset_drawer(
                     };
                     commands.push(Command::CreateShow {
                         title,
-                        category: "General".to_string(),
+                        category: state.new_show_category.clone(),
                     });
                     state.new_show_title.clear();
+                }
+                if ui.button("+ Import / Lyrics...").clicked() {
+                    *open_import_modal = true;
                 }
             });
             ui.add_space(4.0);

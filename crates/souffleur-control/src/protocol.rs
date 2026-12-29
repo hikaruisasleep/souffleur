@@ -14,7 +14,7 @@ use souffleur_domain::color::ColorRgba;
 use souffleur_domain::item::SlideItem;
 use souffleur_domain::overlay::Overlay;
 use souffleur_domain::project::{Project, ProjectItemKind};
-use souffleur_domain::show::{Show, ShowSummary};
+use souffleur_domain::show::{Show, ShowSummary, Slide};
 use souffleur_domain::stage::StageLayout;
 use souffleur_domain::template::Template;
 use souffleur_media::audio::{AudioPlayerState, AudioPlaylist};
@@ -209,6 +209,43 @@ pub enum Command {
         group_id: GroupId,
         slide_id: SlideId,
         item: SlideItem,
+    },
+    AddSlide {
+        show_id: ShowId,
+        group_id: GroupId,
+        text: String,
+    },
+    InsertSlide {
+        show_id: ShowId,
+        group_id: GroupId,
+        after_slide_id: Option<SlideId>,
+        slide: Slide,
+    },
+    RemoveSlide {
+        show_id: ShowId,
+        group_id: GroupId,
+        slide_id: SlideId,
+    },
+    AddSlideGroup {
+        show_id: ShowId,
+        name: String,
+        color: ColorRgba,
+        shortcut: Option<char>,
+        initial_text: String,
+    },
+    SetGroupShortcut {
+        show_id: ShowId,
+        group_id: GroupId,
+        shortcut: Option<char>,
+    },
+    ImportTextFile {
+        path: String,
+        title: String,
+        category: String,
+    },
+    ImportPdfShow {
+        path: String,
+        title: String,
     },
     UpdateSlideItem {
         show_id: ShowId,

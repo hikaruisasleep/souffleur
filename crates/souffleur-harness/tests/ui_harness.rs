@@ -295,3 +295,311 @@ fn harness_edit_canvas_inline_text_editing() {
         Some(0)
     );
 }
+
+#[test]
+fn harness_slides_groups_clipboard_and_file_import() {
+    let temp_dir = std::env::temp_dir().join(format!("souffleur_ui_import_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temp_dir);
+    std::fs::create_dir_all(&temp_dir).expect("create temp dir");
+
+    let clock = Arc::new(ManualMonotonicClock::new(MonotonicInstant::from_micros(
+        3_000,
+    )));
+    let runtime = Arc::new(AppRuntime::new(clock));
+
+    runtime
+        .execute(Command::CreateShow {
+            title: "Starter Show".to_string(),
+            category: "Song".to_string(),
+        })
+        .expect("create show");
+    let show_id = match runtime.query(Query::ListShows { search: None }).unwrap() {
+        QueryResponse::Shows(s) => s[0].id,
+        other => panic!("unexpected: {other:?}"),
+    };
+    let show = match runtime.query(Query::GetShow { show_id }).unwrap() {
+        QueryResponse::Show(s) => s,
+        other => panic!("unexpected: {other:?}"),
+    };
+    let first_group_id = *show.groups.keys().next().expect("first group");
+    let first_slide = show.groups[&first_group_id].parent_slide.clone();
+
+    // Cannot remove the only slide in a show.
+    assert!(runtime
+        .execute(Command::RemoveSlide {
+            show_id,
+            group_id: first_group_id,
+            slide_id: first_slide.id,
+        })
+        .is_err());
+
+    // Add a slide, copy/paste via clone_slide_with_fresh_ids + InsertSlide, and cut/remove.
+    runtime
+        .execute(Command::AddSlide {
+            show_id,
+            group_id: first_group_id,
+            text: "Second Verse Line".to_string(),
+        })
+        .expect("add slide");
+    let pasted = souffleur_ui::ws_edit::clone_slide_with_fresh_ids(&first_slide);
+    assert_ne!(pasted.id, first_slide.id);
+    assert_ne!(pasted.items[0].id, first_slide.items[0].id);
+    runtime
+        .execute(Command::InsertSlide {
+            show_id,
+            group_id: first_group_id,
+            after_slide_id: Some(first_slide.id),
+            slide: pasted.clone(),
+        })
+        .expect("insert pasted slide");
+
+    let show = match runtime.query(Query::GetShow { show_id }).unwrap() {
+        QueryResponse::Show(s) => s,
+        other => panic!("unexpected: {other:?}"),
+    };
+    assert_eq!(show.resolve_layout(None).len(), 3);
+
+    runtime
+        .execute(Command::RemoveSlide {
+            show_id,
+            group_id: first_group_id,
+            slide_id: pasted.id,
+        })
+        .expect("remove pasted slide");
+    let show = match runtime.query(Query::GetShow { show_id }).unwrap() {
+        QueryResponse::Show(s) => s,
+        other => panic!("unexpected: {other:?}"),
+    };
+    assert_eq!(show.resolve_layout(None).len(), 2);
+
+    // Add group and customize its shortcut.
+    runtime
+        .execute(Command::AddSlideGroup {
+            show_id,
+            name: "Bridge".to_string(),
+            color: souffleur_domain::color::ColorRgba::new(168, 85, 247, 255),
+            shortcut: Some('b'),
+            initial_text: "Bridge line".to_string(),
+        })
+        .expect("add slide group");
+    let show = match runtime.query(Query::GetShow { show_id }).unwrap() {
+        QueryResponse::Show(s) => s,
+        other => panic!("unexpected: {other:?}"),
+    };
+    let bridge_id = show
+        .groups
+        .values()
+        .find(|g| g.name == "Bridge")
+        .expect("bridge group")
+        .id;
+    runtime
+        .execute(Command::SetGroupShortcut {
+            show_id,
+            group_id: bridge_id,
+            shortcut: Some('r'),
+        })
+        .expect("set group shortcut");
+    let show = match runtime.query(Query::GetShow { show_id }).unwrap() {
+        QueryResponse::Show(s) => s,
+        other => panic!("unexpected: {other:?}"),
+    };
+    assert_eq!(show.groups[&bridge_id].shortcut, Some('R'));
+
+    // Import .txt and .pdf files into new shows.
+    let txt_path = temp_dir.join("song.txt");
+    std::fs::write(
+        &txt_path,
+        "[Verse 1]\nAmazing Grace\n\n[Chorus]\nHow sweet the sound",
+    )
+    .expect("write txt");
+    runtime
+        .execute(Command::ImportTextFile {
+            path: txt_path.to_string_lossy().to_string(),
+            title: "Amazing Grace".to_string(),
+            category: "Song".to_string(),
+        })
+        .expect("import text file");
+
+    let pdf_path = temp_dir.join("exported.pdf");
+    runtime
+        .execute(Command::ExportShowPdf {
+            show_id,
+            path: pdf_path.to_string_lossy().to_string(),
+        })
+        .expect("export pdf");
+    runtime
+        .execute(Command::ImportPdfShow {
+            path: pdf_path.to_string_lossy().to_string(),
+            title: "Imported PDF".to_string(),
+        })
+        .expect("import pdf show");
+
+    let shows = match runtime.query(Query::ListShows { search: None }).unwrap() {
+        QueryResponse::Shows(s) => s,
+        other => panic!("unexpected: {other:?}"),
+    };
+    assert_eq!(shows.len(), 3);
+    assert!(shows.iter().any(|s| s.title == "Amazing Grace"));
+    assert!(shows.iter().any(|s| s.title == "Imported PDF"));
+
+    let _ = std::fs::remove_dir_all(&temp_dir);
+}
+
+#[test]
+fn harness_custom_keybindings_and_multi_monitor_routing() {
+    use souffleur_compositor::output::{MonitorBounds, MonitorInfo};
+    use souffleur_storage::layout::{
+        KeyBindingsConfig, MachineLocalState, OutputMonitorRouting, StoragePaths,
+    };
+    use souffleur_storage::store::StorageStore;
+    use souffleur_ui::shortcuts::{
+        resolve_group_jump_key, InputGuardState, KeyboardRouter, ShortcutAction,
+    };
+
+    let temp_dir = std::env::temp_dir().join(format!("souffleur_ui_cfg_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temp_dir);
+    let paths = StoragePaths::new(temp_dir.join("portable"), temp_dir.join("local"));
+    let store = StorageStore::new(paths.clone()).expect("init store");
+
+    let mut bindings = KeyBindingsConfig {
+        next_slide: "N".to_string(),
+        previous_slide: "P".to_string(),
+        clear_all: "F12".to_string(),
+        clear_background: "F5".to_string(),
+        ..Default::default()
+    };
+    bindings
+        .section_jump_keys
+        .insert("Chorus".to_string(), "H".to_string());
+
+    let chorus_id = souffleur_core::ids::GroupId::new();
+    let jump_key = resolve_group_jump_key("Chorus 1", None, &bindings).expect("chorus key");
+    assert_eq!(jump_key, "H");
+    let guard = InputGuardState::default();
+    let group_bindings = vec![(jump_key, chorus_id)];
+
+    assert_eq!(
+        KeyboardRouter::route_with_bindings("N", false, guard, &bindings, &group_bindings),
+        Some(ShortcutAction::Execute(Box::new(Command::NextSlide)))
+    );
+    assert_eq!(
+        KeyboardRouter::route_with_bindings("F12", false, guard, &bindings, &group_bindings),
+        Some(ShortcutAction::Execute(Box::new(Command::ClearAll)))
+    );
+    assert_eq!(
+        KeyboardRouter::route_with_bindings("H", false, guard, &bindings, &group_bindings),
+        Some(ShortcutAction::Execute(Box::new(Command::JumpToGroup {
+            group_id: chorus_id
+        })))
+    );
+
+    let mon2 = MonitorInfo {
+        name: "DISPLAY2".to_string(),
+        primary: false,
+        bounds: MonitorBounds {
+            x: 1920,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            dpi_scale: 1.0,
+        },
+    };
+    let (_, is_fullscreen) =
+        souffleur_ui::app::resolve_output_viewport_spec("Audience", false, Some(&mon2), 1.0);
+    assert!(is_fullscreen);
+    let (_, is_windowed_fullscreen) =
+        souffleur_ui::app::resolve_output_viewport_spec("Audience", false, None, 1.0);
+    assert!(!is_windowed_fullscreen);
+
+    let routing = OutputMonitorRouting {
+        audience_monitor: Some("DISPLAY2".to_string()),
+        broadcast_monitor: None,
+        stage_monitor: Some("DISPLAY3".to_string()),
+    };
+
+    let clock = Arc::new(ManualMonotonicClock::new(MonotonicInstant::from_micros(
+        4_000,
+    )));
+    let rt = Arc::new(AppRuntime::with_storage(clock.clone(), store.clone()).expect("rt"));
+    let mut app = OperatorApp::new(rt);
+    let local = MachineLocalState {
+        keybindings: bindings.clone(),
+        output_routing: routing.clone(),
+        ..Default::default()
+    };
+    app.attach_local_store(store, local);
+    app.flush_local_state(None);
+
+    let store2 = StorageStore::new(paths).expect("reopen store");
+    let loaded = store2.load_machine_local().expect("load local state");
+    assert_eq!(loaded.keybindings, bindings);
+    assert_eq!(loaded.output_routing, routing);
+
+    let _ = std::fs::remove_dir_all(&temp_dir);
+}
+
+#[test]
+fn harness_opacity_stage_overflow_and_resizable_show_render() {
+    let clock = Arc::new(ManualMonotonicClock::new(MonotonicInstant::from_micros(
+        5_000,
+    )));
+    let runtime = Arc::new(AppRuntime::new(clock));
+    let long_verse = "Very long lyrics line ".repeat(40);
+    runtime
+        .execute(Command::ImportPlainTextLyrics {
+            title: "Overflow & Opacity Song".to_string(),
+            category: "Worship".to_string(),
+            text: format!(
+                "[Verse 1]\n{long_verse}\n\n[Chorus]\nSecond long chorus line repeated many times"
+            ),
+        })
+        .expect("import");
+    let shows = match runtime.query(Query::ListShows { search: None }).unwrap() {
+        QueryResponse::Shows(s) => s,
+        other => panic!("unexpected: {other:?}"),
+    };
+    let show_id = shows[0].id;
+    runtime
+        .execute(Command::ActivateShow {
+            show_id,
+            layout_override: None,
+            project_item_id: None,
+        })
+        .expect("activate");
+    runtime
+        .execute(Command::SendStageMessage {
+            text: "This is a very long stage cue alert message for performers on stage".to_string(),
+            flash: true,
+        })
+        .expect("stage msg");
+
+    let show = match runtime.query(Query::GetShow { show_id }).unwrap() {
+        QueryResponse::Show(s) => s,
+        other => panic!("unexpected: {other:?}"),
+    };
+    let gid = show.resolve_layout(None)[0].group_id;
+    let slide = &show.resolve_layout(None)[0].slide;
+    let mut faded = slide.items[0].clone();
+    faded.opacity = 0.25;
+    runtime
+        .execute(Command::UpdateSlideItem {
+            show_id,
+            group_id: gid,
+            slide_id: slide.id,
+            item: faded,
+        })
+        .expect("update opacity");
+
+    let mut app = OperatorApp::new(runtime);
+    let ctx = egui::Context::default();
+    for tab in [
+        WorkspaceTab::Edit,
+        WorkspaceTab::Show,
+        WorkspaceTab::Stage,
+        WorkspaceTab::Settings,
+    ] {
+        app.active_tab = tab;
+        let out = ctx.run(egui::RawInput::default(), |ctx| app.render_ui(ctx));
+        assert!(!out.shapes.is_empty());
+    }
+}

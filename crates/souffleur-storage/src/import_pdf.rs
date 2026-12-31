@@ -128,6 +128,7 @@ pub fn import_pdf_as_show_slides(
     let make_slide = |page_num: usize| Slide {
         id: SlideId::new(),
         notes: format!("PDF Page {page_num}"),
+        hotkey: None,
         items: vec![SlideItem {
             id: ItemId::new(),
             bounds: Rect::default(),

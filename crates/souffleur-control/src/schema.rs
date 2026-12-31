@@ -217,6 +217,12 @@ pub fn build_schema_catalog() -> SchemaCatalog {
             json!({"type": "object", "required": ["show_id", "group_id"]}),
         ),
         op(
+            "set_slide_hotkey",
+            OperationKind::Command,
+            "Assign or clear a per-slide keyboard jump hotkey in a Show.",
+            json!({"type": "object", "required": ["show_id", "group_id", "slide_id"]}),
+        ),
+        op(
             "set_slide_group",
             OperationKind::Command,
             "Set a slide as a group leader so it and all following ungrouped slides share the group.",

@@ -1109,6 +1109,39 @@ impl ControlSurface for AppRuntime {
                     &mut emitted,
                 );
             }
+            Command::SetSlideHotkey {
+                show_id,
+                group_id,
+                slide_id,
+                hotkey,
+            } => {
+                let normalized = hotkey.map(|c| c.to_ascii_uppercase());
+                let mut next_doc = guard.document.clone();
+                let show = next_doc
+                    .shows
+                    .get_mut(&show_id)
+                    .ok_or_else(|| ControlError::NotFound(format!("show {show_id}")))?;
+                let group = show
+                    .groups
+                    .get_mut(&group_id)
+                    .ok_or_else(|| ControlError::NotFound(format!("group {group_id}")))?;
+                let slide = group
+                    .find_slide_mut(slide_id)
+                    .ok_or_else(|| ControlError::NotFound(format!("slide {slide_id}")))?;
+                slide.hotkey = normalized;
+                if group.parent_slide.id == slide_id {
+                    group.shortcut = normalized;
+                }
+                show.metadata.modified_at_unix = now_unix;
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Set slide hotkey",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
             Command::SetSlideGroup {
                 show_id,
                 group_id,

@@ -15,11 +15,21 @@ use souffleur_media::transport::{MediaLayerTarget, PlaybackState};
 use souffleur_storage::layout::KeyBindingsConfig;
 
 use crate::canvas::{render_composed_frame, render_slide_card, TextureCache};
-use crate::shortcuts::resolve_group_jump_key;
+use crate::shortcuts::{format_egui_key, resolve_group_jump_key};
 use crate::workspaces::{
     panel_frame, render_slide_group_menu_items, section_card_frame, section_header_bar, UiPalette,
 };
 use crate::ws_edit::clone_slide_with_fresh_ids;
+
+/// Pending per-slide hotkey capture dialog state in Show mode.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HotkeyCaptureState {
+    pub show_id: ShowId,
+    pub group_id: GroupId,
+    pub slide_id: SlideId,
+    pub slide_number: usize,
+    pub current_hotkey: Option<char>,
+}
 
 #[derive(Default)]
 pub struct ShowWorkspaceState {
@@ -35,6 +45,7 @@ pub struct ShowWorkspaceState {
     pub marquee_rect: Option<EguiRect>,
     pub adding_project: bool,
     pub adding_section: bool,
+    pub hotkey_capture: Option<HotkeyCaptureState>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -665,15 +676,21 @@ pub fn render_show_workspace(
 
                                         let group_sc =
                                             show.groups.get(&rs.group_id).and_then(|g| g.shortcut);
-                                        let shortcut_key = if rs.is_group_leader {
-                                            resolve_group_jump_key(
-                                                &rs.group_name,
-                                                group_sc,
-                                                keybindings,
-                                            )
-                                        } else {
-                                            None
-                                        };
+                                        let shortcut_key = rs
+                                            .slide
+                                            .hotkey
+                                            .map(|c| c.to_ascii_uppercase().to_string())
+                                            .or_else(|| {
+                                                rs.is_group_leader
+                                                    .then(|| {
+                                                        resolve_group_jump_key(
+                                                            &rs.group_name,
+                                                            group_sc,
+                                                            keybindings,
+                                                        )
+                                                    })
+                                                    .flatten()
+                                            });
                                         render_slide_card(
                                             ui,
                                             rect,
@@ -734,6 +751,20 @@ pub fn render_show_workspace(
                                                 &mut state.custom_group_name,
                                                 commands,
                                             );
+                                            let hotkey_label = match rs.slide.hotkey {
+                                                Some(ch) => format!("Change Hotkey  [{ch}]"),
+                                                None => "Change Hotkey".to_string(),
+                                            };
+                                            if ui.button(hotkey_label).clicked() {
+                                                state.hotkey_capture = Some(HotkeyCaptureState {
+                                                    show_id: show.id,
+                                                    group_id: rs.group_id,
+                                                    slide_id: rs.slide_id,
+                                                    slide_number: idx + 1,
+                                                    current_hotkey: rs.slide.hotkey,
+                                                });
+                                                ui.close_menu();
+                                            }
                                             ui.separator();
                                             let selected_set: HashSet<SlideId> =
                                                 state.selected_slide_ids.iter().copied().collect();
@@ -903,4 +934,75 @@ pub fn render_show_workspace(
                     });
             }
         });
+
+    if let Some(cap) = state.hotkey_capture.clone() {
+        let mut close_modal = false;
+        let pressed_key = ui.input(|i| {
+            i.events.iter().find_map(|ev| match ev {
+                egui::Event::Key {
+                    key, pressed: true, ..
+                } => Some(*key),
+                _ => None,
+            })
+        });
+        if let Some(key) = pressed_key {
+            if key == egui::Key::Escape {
+                close_modal = true;
+            } else if key == egui::Key::Backspace || key == egui::Key::Delete {
+                commands.push(Command::SetSlideHotkey {
+                    show_id: cap.show_id,
+                    group_id: cap.group_id,
+                    slide_id: cap.slide_id,
+                    hotkey: None,
+                });
+                close_modal = true;
+            } else if let Some(name) = format_egui_key(key) {
+                if name.len() == 1 {
+                    if let Some(ch) = name.chars().next() {
+                        commands.push(Command::SetSlideHotkey {
+                            show_id: cap.show_id,
+                            group_id: cap.group_id,
+                            slide_id: cap.slide_id,
+                            hotkey: Some(ch),
+                        });
+                        close_modal = true;
+                    }
+                }
+            }
+        }
+
+        egui::Window::new("Change Hotkey")
+            .collapsible(false)
+            .resizable(false)
+            .show(ui.ctx(), |ui| {
+                ui.label(format!(
+                    "Slide {}: press any letter or number (A–Z, 0–9)",
+                    cap.slide_number
+                ));
+                if let Some(ch) = cap.current_hotkey {
+                    ui.small(format!("Current hotkey: [{ch}]"));
+                } else {
+                    ui.small("Current hotkey: (None)");
+                }
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Clear Hotkey").clicked() {
+                        commands.push(Command::SetSlideHotkey {
+                            show_id: cap.show_id,
+                            group_id: cap.group_id,
+                            slide_id: cap.slide_id,
+                            hotkey: None,
+                        });
+                        close_modal = true;
+                    }
+                    if ui.button("Cancel (Esc)").clicked() {
+                        close_modal = true;
+                    }
+                });
+            });
+
+        if close_modal {
+            state.hotkey_capture = None;
+        }
+    }
 }

@@ -33,6 +33,7 @@ pub struct EditWorkspaceState {
 pub fn clone_slide_with_fresh_ids(slide: &Slide) -> Slide {
     let mut cloned = slide.clone();
     cloned.id = SlideId::new();
+    cloned.hotkey = None;
     for item in &mut cloned.items {
         item.id = ItemId::new();
     }

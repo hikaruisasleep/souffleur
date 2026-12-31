@@ -190,6 +190,19 @@ impl KeyboardRouter {
         bindings: &KeyBindingsConfig,
         group_bindings: &[(String, GroupId)],
     ) -> Option<ShortcutAction> {
+        Self::route_with_slide_hotkeys(key_name, ctrl, guard, bindings, &[], group_bindings)
+    }
+
+    /// Resolves a key name using customizable [`KeyBindingsConfig`], per-slide hotkeys,
+    /// and group jump bindings.
+    pub fn route_with_slide_hotkeys(
+        key_name: &str,
+        ctrl: bool,
+        guard: InputGuardState,
+        bindings: &KeyBindingsConfig,
+        slide_hotkeys: &[(String, usize)],
+        group_bindings: &[(String, GroupId)],
+    ) -> Option<ShortcutAction> {
         if ctrl {
             if key_name.eq_ignore_ascii_case("K") {
                 return Some(ShortcutAction::ToggleQuickSearch);
@@ -239,6 +252,15 @@ impl KeyboardRouter {
         if key_name.eq_ignore_ascii_case(&bindings.clear_audio) {
             return Some(ShortcutAction::Execute(Box::new(Command::ClearLayer {
                 layer: LayerKind::Audio,
+            })));
+        }
+
+        if let Some((_, slide_index)) = slide_hotkeys
+            .iter()
+            .find(|(k, _)| !k.is_empty() && key_name.eq_ignore_ascii_case(k))
+        {
+            return Some(ShortcutAction::Execute(Box::new(Command::JumpToSlide {
+                slide_index: *slide_index,
             })));
         }
 

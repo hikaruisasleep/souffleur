@@ -1015,3 +1015,107 @@ fn harness_unlink_linked_group_occurrence_renames_incrementally() {
     runtime.execute(Command::Redo).expect("redo");
     assert_eq!(fetch().resolve_layout(None)[2].group_name, "Verse 2");
 }
+
+#[test]
+fn harness_show_slide_context_hotkey_change_and_jump() {
+    let clock = Arc::new(ManualMonotonicClock::new(MonotonicInstant::from_micros(
+        9_000,
+    )));
+    let runtime = Arc::new(AppRuntime::new(clock));
+
+    runtime
+        .execute(Command::CreateShow {
+            title: "Hotkey Song".to_string(),
+            category: "Song".to_string(),
+        })
+        .expect("create show");
+    let show_id = match runtime.query(Query::ListShows { search: None }).unwrap() {
+        QueryResponse::Shows(s) => s[0].id,
+        other => panic!("unexpected: {other:?}"),
+    };
+    let s0 = match runtime.query(Query::GetShow { show_id }).unwrap() {
+        QueryResponse::Show(s) => s.resolve_layout(None),
+        other => panic!("unexpected: {other:?}"),
+    };
+    for txt in ["Slide Two", "Slide Three"] {
+        runtime
+            .execute(Command::AddSlide {
+                show_id,
+                group_id: s0[0].group_id,
+                text: txt.to_string(),
+            })
+            .expect("add slide");
+    }
+    runtime
+        .execute(Command::ActivateShow {
+            show_id,
+            layout_override: None,
+            project_item_id: None,
+        })
+        .expect("activate show");
+
+    let mut app = OperatorApp::new(runtime.clone());
+    app.active_tab = WorkspaceTab::Show;
+    let ctx = egui::Context::default();
+    let _ = ctx.run(egui::RawInput::default(), |ctx| app.render_ui(ctx));
+
+    let slides = app
+        .active_show
+        .as_ref()
+        .expect("active show")
+        .resolve_layout(None);
+    assert_eq!(slides.len(), 3);
+
+    // 1. Assign hotkey 'A' to slide 2 (a non-leader slide) and verify 'A' jumps to index 1.
+    app.dispatch(Command::SetSlideHotkey {
+        show_id,
+        group_id: slides[1].group_id,
+        slide_id: slides[1].slide_id,
+        hotkey: Some('a'),
+    });
+    assert!(app.handle_shortcut_key_name("A", false, false));
+    assert_eq!(
+        app.live_state.as_ref().and_then(|l| l.current_slide_index),
+        Some(1)
+    );
+
+    // 2. Capture hotkey '3' for slide 3 via Change Hotkey capture dialog.
+    app.show_ws.hotkey_capture = Some(souffleur_ui::ws_show::HotkeyCaptureState {
+        show_id,
+        group_id: slides[2].group_id,
+        slide_id: slides[2].slide_id,
+        slide_number: 3,
+        current_hotkey: None,
+    });
+    let mut key3_in = egui::RawInput::default();
+    key3_in.events.push(egui::Event::Key {
+        key: egui::Key::Num3,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    let _ = ctx.run(key3_in, |ctx| app.render_ui(ctx));
+    assert!(app.show_ws.hotkey_capture.is_none());
+
+    let updated = app
+        .active_show
+        .as_ref()
+        .expect("active show")
+        .resolve_layout(None);
+    assert_eq!(updated[2].slide.hotkey, Some('3'));
+    assert!(app.handle_shortcut_key_name("3", false, false));
+    assert_eq!(
+        app.live_state.as_ref().and_then(|l| l.current_slide_index),
+        Some(2)
+    );
+
+    // 3. Clearing slide 3's hotkey stops '3' from jumping.
+    app.dispatch(Command::SetSlideHotkey {
+        show_id,
+        group_id: slides[2].group_id,
+        slide_id: slides[2].slide_id,
+        hotkey: None,
+    });
+    assert!(!app.handle_shortcut_key_name("3", false, false));
+}

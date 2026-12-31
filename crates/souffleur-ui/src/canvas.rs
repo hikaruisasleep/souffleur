@@ -322,6 +322,7 @@ pub fn render_composed_frame(
         let synthetic = Slide {
             id: souffleur_core::ids::SlideId::new(),
             notes: String::new(),
+            hotkey: None,
             items: overlay.items.clone(),
         };
         draw_slide_items(

@@ -248,6 +248,12 @@ pub enum Command {
         group_id: GroupId,
         shortcut: Option<char>,
     },
+    SetSlideHotkey {
+        show_id: ShowId,
+        group_id: GroupId,
+        slide_id: SlideId,
+        hotkey: Option<char>,
+    },
     SetSlideGroup {
         show_id: ShowId,
         group_id: GroupId,

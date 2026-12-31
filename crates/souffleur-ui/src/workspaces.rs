@@ -4,7 +4,7 @@ use egui::{Color32, Stroke};
 use souffleur_control::{Command, HistorySnapshot};
 use souffleur_core::ids::ShowId;
 use souffleur_domain::color::{ColorRgba, Rect};
-use souffleur_domain::show::{ResolvedSlide, ShowSummary};
+use souffleur_domain::show::{ResolvedSlide, Show, ShowSummary};
 
 /// Top-level operator workspaces.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -345,11 +345,12 @@ pub fn slide_group_presets() -> Vec<(&'static str, ColorRgba, Option<char>)> {
 /// right-click context menu (shared by both Edit and Show modes).
 pub fn render_slide_group_menu_items(
     ui: &mut egui::Ui,
-    show_id: ShowId,
+    show: &Show,
     rs: &ResolvedSlide,
     custom_name: &mut String,
     commands: &mut Vec<Command>,
 ) {
+    let show_id = show.id;
     ui.menu_button("Group", |ui| {
         for (name, color, shortcut) in slide_group_presets() {
             let swatch = Color32::from_rgb(color.r, color.g, color.b);
@@ -409,6 +410,20 @@ pub fn render_slide_group_menu_items(
         ui.close_menu();
     } else if !rs.is_group_leader {
         clear_resp.on_hover_text("Only a group leader can be cleared");
+    }
+
+    if let Some(next_name) = show.preview_unlinked_group_name(rs.group_id) {
+        if ui.button(format!("Unlink Group → {next_name}")).clicked() {
+            commands.push(Command::UnlinkGroupOccurrence {
+                show_id,
+                layout_id: None,
+                occurrence_index: rs.occurrence_index,
+            });
+            ui.close_menu();
+        }
+    } else {
+        ui.add_enabled(false, egui::Button::new("Unlink Group"))
+            .on_hover_text("Only available on linked (repeated) groups");
     }
 }
 

@@ -1157,6 +1157,29 @@ impl ControlSurface for AppRuntime {
                     &mut emitted,
                 );
             }
+            Command::UnlinkGroupOccurrence {
+                show_id,
+                layout_id,
+                occurrence_index,
+            } => {
+                let effective_layout = layout_id.or(guard.active_layout_override);
+                let mut next_doc = guard.document.clone();
+                let show = next_doc
+                    .shows
+                    .get_mut(&show_id)
+                    .ok_or_else(|| ControlError::NotFound(format!("show {show_id}")))?;
+                show.unlink_group_occurrence(effective_layout, occurrence_index)
+                    .map_err(map_domain_error)?;
+                show.metadata.modified_at_unix = now_unix;
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Unlink group occurrence",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
             Command::ImportTextFile {
                 path,
                 title,

@@ -1,6 +1,6 @@
 //! Shows, metadata, parent/child slide groups, layouts (arrangements), and attachments.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use souffleur_core::ids::{GroupId, ItemId, LayoutId, OverlayId, ShowId, SlideId};
@@ -475,6 +475,121 @@ impl Show {
         Ok(())
     }
 
+    /// Returns `true` when `group_id` is referenced more than once across show layouts.
+    pub fn is_group_linked(&self, group_id: GroupId) -> bool {
+        let refs: usize = self
+            .layouts
+            .values()
+            .map(|l| l.entries.iter().filter(|e| e.group_id == group_id).count())
+            .sum();
+        refs > 1
+    }
+
+    /// Returns the next incremental `Group n+1` name if `group_id` is linked.
+    pub fn preview_unlinked_group_name(&self, group_id: GroupId) -> Option<String> {
+        if !self.is_group_linked(group_id) {
+            return None;
+        }
+        let group = self.groups.get(&group_id)?;
+        let existing_lower: HashSet<String> = self
+            .groups
+            .values()
+            .map(|g| g.name.trim().to_lowercase())
+            .collect();
+        Some(Self::next_unlinked_group_name(&group.name, &existing_lower))
+    }
+
+    /// Unlinks a repeated/linked layout entry at `occurrence_index` into its own independent
+    /// [`SlideGroup`] named `Group n+1`, cloning slides with fresh IDs and preserving attachments.
+    pub fn unlink_group_occurrence(
+        &mut self,
+        layout_id: Option<LayoutId>,
+        occurrence_index: usize,
+    ) -> Result<GroupId, DomainError> {
+        let target_lid = layout_id.unwrap_or(self.active_layout_id);
+        let orig_gid = {
+            let layout = self
+                .layouts
+                .get(&target_lid)
+                .ok_or_else(|| DomainError::NotFound(format!("layout {target_lid}")))?;
+            layout
+                .entries
+                .get(occurrence_index)
+                .map(|e| e.group_id)
+                .ok_or_else(|| {
+                    DomainError::NotFound(format!("layout occurrence {occurrence_index}"))
+                })?
+        };
+        if !self.is_group_linked(orig_gid) {
+            return Err(DomainError::InvalidInput(
+                "group is not linked to multiple occurrences".to_string(),
+            ));
+        }
+
+        let orig_group = self
+            .groups
+            .get(&orig_gid)
+            .ok_or_else(|| DomainError::NotFound(format!("group {orig_gid}")))?
+            .clone();
+        let existing_lower: HashSet<String> = self
+            .groups
+            .values()
+            .map(|g| g.name.trim().to_lowercase())
+            .collect();
+        let next_name = Self::next_unlinked_group_name(&orig_group.name, &existing_lower);
+
+        let mut slide_id_map: BTreeMap<SlideId, SlideId> = BTreeMap::new();
+        let clone_fresh = |src: &Slide, map: &mut BTreeMap<SlideId, SlideId>| -> Slide {
+            let mut s = src.clone();
+            let new_sid = SlideId::new();
+            map.insert(src.id, new_sid);
+            s.id = new_sid;
+            for item in &mut s.items {
+                item.id = ItemId::new();
+            }
+            s
+        };
+
+        let parent_slide = clone_fresh(&orig_group.parent_slide, &mut slide_id_map);
+        let child_slides: Vec<Slide> = orig_group
+            .child_slides
+            .iter()
+            .map(|s| clone_fresh(s, &mut slide_id_map))
+            .collect();
+
+        let new_gid = GroupId::new();
+        self.groups.insert(
+            new_gid,
+            SlideGroup {
+                id: new_gid,
+                name: next_name,
+                color: orig_group.color,
+                shortcut: None,
+                global_group_id: None,
+                parent_slide,
+                child_slides,
+            },
+        );
+
+        if let Some(layout) = self.layouts.get_mut(&target_lid) {
+            if let Some(entry) = layout.entries.get_mut(occurrence_index) {
+                entry.group_id = new_gid;
+                let remapped: BTreeMap<SlideId, LayoutSlideAttachment> = entry
+                    .slide_attachments
+                    .iter()
+                    .filter_map(|(old_sid, att)| {
+                        slide_id_map
+                            .get(old_sid)
+                            .map(|new_sid| (*new_sid, att.clone()))
+                    })
+                    .collect();
+                entry.slide_attachments = remapped;
+            }
+        }
+
+        Ok(new_gid)
+    }
+
     /// Duplicates this show with a new [`ShowId`] and updated timestamps.
     pub fn duplicate(&self, now_unix: u64) -> Self {
         let mut copy = self.clone();
@@ -494,6 +609,36 @@ impl Show {
             artist_author: self.metadata.artist_author.clone(),
             active_layout_id: self.active_layout_id,
             group_count: self.groups.len(),
+        }
+    }
+
+    fn split_trailing_number(name: &str) -> (&str, Option<u32>) {
+        let trimmed = name.trim();
+        if let Some((prefix, suffix)) = trimmed.rsplit_once(' ') {
+            if !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit()) {
+                if let Ok(num) = suffix.parse::<u32>() {
+                    return (prefix.trim_end(), Some(num));
+                }
+            }
+        }
+        (trimmed, None)
+    }
+
+    /// Computes the next available `Group n+1` name for an unlinked group occurrence.
+    pub fn next_unlinked_group_name(group_name: &str, existing_lower: &HashSet<String>) -> String {
+        let (raw_base, num_opt) = Self::split_trailing_number(group_name);
+        let base = if raw_base.is_empty() {
+            "Group"
+        } else {
+            raw_base
+        };
+        let mut n = num_opt.unwrap_or(1).saturating_add(1);
+        loop {
+            let candidate = format!("{base} {n}");
+            if !existing_lower.contains(&candidate.to_lowercase()) {
+                return candidate;
+            }
+            n = n.saturating_add(1);
         }
     }
 

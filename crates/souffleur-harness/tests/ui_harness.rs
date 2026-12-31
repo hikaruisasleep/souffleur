@@ -917,3 +917,101 @@ fn harness_show_multi_select_clipboard_delete_and_edit_shortcuts() {
     assert_eq!(app.active_tab, WorkspaceTab::Show);
     assert_eq!(app.edit_ws.editing_item_id, None);
 }
+
+#[test]
+fn harness_unlink_linked_group_occurrence_renames_incrementally() {
+    let clock = Arc::new(ManualMonotonicClock::new(MonotonicInstant::from_micros(
+        8_000,
+    )));
+    let runtime = Arc::new(AppRuntime::new(clock));
+
+    runtime
+        .execute(Command::ImportPlainTextLyrics {
+            title: "Linked Song".to_string(),
+            category: "Hymn".to_string(),
+            text: "[Verse 1]\nLine one\n\n[Chorus]\nRepeat me\n\n[Verse 1]\nLine one\n\n[Chorus]\nRepeat me\n\n[Chorus]\nRepeat me".to_string(),
+        })
+        .expect("import lyrics");
+    let show_id = match runtime.query(Query::ListShows { search: None }).unwrap() {
+        QueryResponse::Shows(s) => s[0].id,
+        other => panic!("unexpected: {other:?}"),
+    };
+
+    let fetch = || match runtime.query(Query::GetShow { show_id }).unwrap() {
+        QueryResponse::Show(s) => s,
+        other => panic!("unexpected: {other:?}"),
+    };
+
+    // Initially Verse 1 appears at occ 0 & 2 (linked), Chorus appears at occ 1, 3, 4 (linked).
+    let s0 = fetch();
+    let r0 = s0.resolve_layout(None);
+    assert_eq!(r0.len(), 5);
+    assert_eq!(r0[1].group_id, r0[3].group_id);
+    assert_eq!(r0[3].group_id, r0[4].group_id);
+    assert_eq!(r0[0].group_id, r0[2].group_id);
+    assert_eq!(
+        s0.preview_unlinked_group_name(r0[1].group_id).as_deref(),
+        Some("Chorus 2")
+    );
+    assert_eq!(
+        s0.preview_unlinked_group_name(r0[0].group_id).as_deref(),
+        Some("Verse 2")
+    );
+
+    // Unlink 2nd Chorus (occurrence_index 3) -> becomes "Chorus 2" with fresh IDs.
+    runtime
+        .execute(Command::UnlinkGroupOccurrence {
+            show_id,
+            layout_id: None,
+            occurrence_index: 3,
+        })
+        .expect("unlink 2nd chorus");
+    let s1 = fetch();
+    let r1 = s1.resolve_layout(None);
+    assert_eq!(r1[3].group_name, "Chorus 2");
+    assert_ne!(r1[3].group_id, r1[1].group_id);
+    assert_ne!(r1[3].slide_id, r1[1].slide_id);
+    assert_ne!(r1[3].slide.items[0].id, r1[1].slide.items[0].id);
+    // 1st and 3rd Chorus remain linked to each other.
+    assert_eq!(r1[1].group_id, r1[4].group_id);
+
+    // Unlink 3rd Chorus (occurrence_index 4) -> becomes "Chorus 3".
+    runtime
+        .execute(Command::UnlinkGroupOccurrence {
+            show_id,
+            layout_id: None,
+            occurrence_index: 4,
+        })
+        .expect("unlink 3rd chorus");
+    let s2 = fetch();
+    let r2 = s2.resolve_layout(None);
+    assert_eq!(r2[4].group_name, "Chorus 3");
+    assert_eq!(s2.preview_unlinked_group_name(r2[1].group_id), None);
+
+    // Unlinking the now-unlinked 1st Chorus fails cleanly.
+    assert!(runtime
+        .execute(Command::UnlinkGroupOccurrence {
+            show_id,
+            layout_id: None,
+            occurrence_index: 1,
+        })
+        .is_err());
+
+    // Unlink 2nd Verse 1 (occurrence_index 2) -> becomes "Verse 2" (n+1).
+    runtime
+        .execute(Command::UnlinkGroupOccurrence {
+            show_id,
+            layout_id: None,
+            occurrence_index: 2,
+        })
+        .expect("unlink 2nd verse 1");
+    let s3 = fetch();
+    let r3 = s3.resolve_layout(None);
+    assert_eq!(r3[2].group_name, "Verse 2");
+
+    // Undo / Redo restores and reapplies unlink cleanly.
+    runtime.execute(Command::Undo).expect("undo");
+    assert_eq!(fetch().resolve_layout(None)[2].group_name, "Verse 1");
+    runtime.execute(Command::Redo).expect("redo");
+    assert_eq!(fetch().resolve_layout(None)[2].group_name, "Verse 2");
+}

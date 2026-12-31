@@ -261,6 +261,11 @@ pub enum Command {
         group_id: GroupId,
         slide_id: SlideId,
     },
+    UnlinkGroupOccurrence {
+        show_id: ShowId,
+        layout_id: Option<LayoutId>,
+        occurrence_index: usize,
+    },
     ImportTextFile {
         path: String,
         title: String,

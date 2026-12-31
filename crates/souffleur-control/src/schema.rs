@@ -229,6 +229,12 @@ pub fn build_schema_catalog() -> SchemaCatalog {
             json!({"type": "object", "required": ["show_id", "group_id", "slide_id"]}),
         ),
         op(
+            "unlink_group_occurrence",
+            OperationKind::Command,
+            "Unlink a repeated group occurrence into an independent SlideGroup named Group n+1.",
+            json!({"type": "object", "required": ["show_id", "occurrence_index"]}),
+        ),
+        op(
             "import_text_file",
             OperationKind::Command,
             "Import a UTF-8 plain-text lyrics file into a new Show.",

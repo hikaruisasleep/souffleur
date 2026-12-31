@@ -7,6 +7,10 @@ use souffleur_core::ids::{GroupId, ItemId, LayoutId, OverlayId, ShowId, SlideId}
 
 use crate::color::{ColorRgba, Rect};
 use crate::item::{RichTextItem, RichTextStyle, SlideItem, SlideItemKind};
+use crate::DomainError;
+
+/// Neutral slate color used for ungrouped slides before any group leader.
+pub const UNGROUPED_GROUP_COLOR: ColorRgba = ColorRgba::new(71, 85, 105, 255);
 
 /// Global reusable group preset (name, color, keyboard shortcut).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,6 +123,11 @@ pub struct SlideGroup {
 }
 
 impl SlideGroup {
+    /// Returns `true` when this group has an explicit label (i.e. not an ungrouped slide run).
+    pub fn is_grouped(&self) -> bool {
+        !self.name.trim().is_empty()
+    }
+
     /// Returns references to the parent slide followed by all child slides in order.
     pub fn all_slides(&self) -> Vec<&Slide> {
         let mut out = Vec::with_capacity(1 + self.child_slides.len());
@@ -187,6 +196,8 @@ pub struct ResolvedSlide {
     pub group_id: GroupId,
     pub group_name: String,
     pub group_color: ColorRgba,
+    #[serde(default)]
+    pub is_group_leader: bool,
     pub slide_id: SlideId,
     pub occurrence_index: usize,
     pub slide: Slide,
@@ -216,16 +227,16 @@ pub struct Show {
 }
 
 impl Show {
-    /// Creates a new Show with one default `Verse` group and a `Default` layout.
+    /// Creates a new Show with one ungrouped starter slide and a `Default` layout.
     pub fn new(title: impl Into<String>, category: impl Into<String>, now_unix: u64) -> Self {
         let title = title.into();
         let category = category.into();
         let group_id = GroupId::new();
         let group = SlideGroup {
             id: group_id,
-            name: "Verse 1".to_string(),
-            color: ColorRgba::new(59, 130, 246, 255),
-            shortcut: Some('V'),
+            name: String::new(),
+            color: UNGROUPED_GROUP_COLOR,
+            shortcut: None,
             global_group_id: None,
             parent_slide: Slide::with_text(&title),
             child_slides: Vec::new(),
@@ -288,6 +299,7 @@ impl Show {
                     group_id: group.id,
                     group_name: group.name.clone(),
                     group_color: group.color,
+                    is_group_leader: group.is_grouped() && slide.id == group.parent_slide.id,
                     slide_id: slide.id,
                     occurrence_index,
                     slide: slide.clone(),
@@ -296,6 +308,171 @@ impl Show {
             }
         }
         resolved
+    }
+
+    /// Assigns `name` / `color` / `shortcut` to `slide_id`, making it a group leader.
+    ///
+    /// All consecutive ungrouped slides following `slide_id` (up to the next group leader)
+    /// automatically receive this new group. If `slide_id` was previously receiving a group
+    /// from an earlier leader, the prior slides keep that earlier group while `slide_id` and
+    /// its followers discard it in favor of the new group.
+    pub fn set_slide_group(
+        &mut self,
+        group_id: GroupId,
+        slide_id: SlideId,
+        name: String,
+        color: ColorRgba,
+        shortcut: Option<char>,
+    ) -> Result<GroupId, DomainError> {
+        let trimmed = name.trim().to_string();
+        if trimmed.is_empty() {
+            return Err(DomainError::InvalidInput(
+                "group name must not be empty".to_string(),
+            ));
+        }
+
+        let is_parent = self
+            .groups
+            .get(&group_id)
+            .ok_or_else(|| DomainError::NotFound(format!("group {group_id}")))?
+            .parent_slide
+            .id
+            == slide_id;
+
+        if is_parent {
+            let group = self
+                .groups
+                .get_mut(&group_id)
+                .ok_or_else(|| DomainError::NotFound(format!("group {group_id}")))?;
+            group.name = trimmed;
+            group.color = color;
+            group.shortcut = shortcut.map(|c| c.to_ascii_uppercase());
+            group.global_group_id = None;
+            return Ok(group_id);
+        }
+
+        let (new_parent, new_children, moved_ids) = {
+            let group = self
+                .groups
+                .get_mut(&group_id)
+                .ok_or_else(|| DomainError::NotFound(format!("group {group_id}")))?;
+            let split_idx = group
+                .child_slides
+                .iter()
+                .position(|s| s.id == slide_id)
+                .ok_or_else(|| DomainError::NotFound(format!("slide {slide_id}")))?;
+            let mut tail = group.child_slides.split_off(split_idx);
+            let moved_ids: Vec<SlideId> = tail.iter().map(|s| s.id).collect();
+            let new_parent = tail.remove(0);
+            (new_parent, tail, moved_ids)
+        };
+
+        let new_gid = GroupId::new();
+        self.groups.insert(
+            new_gid,
+            SlideGroup {
+                id: new_gid,
+                name: trimmed,
+                color,
+                shortcut: shortcut.map(|c| c.to_ascii_uppercase()),
+                global_group_id: None,
+                parent_slide: new_parent,
+                child_slides: new_children,
+            },
+        );
+
+        for layout in self.layouts.values_mut() {
+            let mut next_entries = Vec::with_capacity(layout.entries.len() + 1);
+            for mut entry in layout.entries.drain(..) {
+                let matches = entry.group_id == group_id;
+                let mut moved_attachments = BTreeMap::new();
+                if matches {
+                    for sid in &moved_ids {
+                        if let Some(att) = entry.slide_attachments.remove(sid) {
+                            moved_attachments.insert(*sid, att);
+                        }
+                    }
+                }
+                next_entries.push(entry);
+                if matches {
+                    next_entries.push(LayoutEntry {
+                        group_id: new_gid,
+                        slide_attachments: moved_attachments,
+                    });
+                }
+            }
+            layout.entries = next_entries;
+        }
+
+        Ok(new_gid)
+    }
+
+    /// Clears the group led by `slide_id` so it and its ungrouped followers either
+    /// inherit the preceding leader's group or become ungrouped.
+    pub fn clear_slide_group(
+        &mut self,
+        layout_id: Option<LayoutId>,
+        group_id: GroupId,
+        slide_id: SlideId,
+    ) -> Result<(), DomainError> {
+        let (is_leader, is_grouped) = {
+            let group = self
+                .groups
+                .get(&group_id)
+                .ok_or_else(|| DomainError::NotFound(format!("group {group_id}")))?;
+            (group.parent_slide.id == slide_id, group.is_grouped())
+        };
+        if !is_leader || !is_grouped {
+            return Ok(());
+        }
+
+        let total_refs: usize = self
+            .layouts
+            .values()
+            .map(|l| l.entries.iter().filter(|e| e.group_id == group_id).count())
+            .sum();
+
+        let target_lid = layout_id.unwrap_or(self.active_layout_id);
+        let merge_prev_gid = if total_refs == 1 {
+            self.layouts.get(&target_lid).and_then(|l| {
+                let pos = l.entries.iter().position(|e| e.group_id == group_id)?;
+                if pos > 0 {
+                    let prev_gid = l.entries[pos - 1].group_id;
+                    (prev_gid != group_id && self.groups.contains_key(&prev_gid))
+                        .then_some((pos, prev_gid))
+                } else {
+                    None
+                }
+            })
+        } else {
+            None
+        };
+
+        if let Some((pos, prev_gid)) = merge_prev_gid {
+            if let Some(removed_group) = self.groups.remove(&group_id) {
+                if let Some(prev_group) = self.groups.get_mut(&prev_gid) {
+                    prev_group.child_slides.push(removed_group.parent_slide);
+                    prev_group.child_slides.extend(removed_group.child_slides);
+                }
+            }
+            if let Some(layout) = self.layouts.get_mut(&target_lid) {
+                if pos < layout.entries.len() && layout.entries[pos].group_id == group_id {
+                    let removed_entry = layout.entries.remove(pos);
+                    if let Some(prev_entry) = layout.entries.get_mut(pos - 1) {
+                        prev_entry
+                            .slide_attachments
+                            .extend(removed_entry.slide_attachments);
+                    }
+                }
+            }
+        } else if let Some(group) = self.groups.get_mut(&group_id) {
+            group.name.clear();
+            group.color = UNGROUPED_GROUP_COLOR;
+            group.shortcut = None;
+            group.global_group_id = None;
+        }
+
+        Ok(())
     }
 
     /// Duplicates this show with a new [`ShowId`] and updated timestamps.

@@ -15,7 +15,9 @@ use souffleur_domain::item::{
 use souffleur_domain::show::{Show, Slide};
 
 use crate::canvas::{paint_wrapped_rich_text, to_color32};
-use crate::workspaces::{compute_snap, panel_frame, section_header_bar, UiPalette};
+use crate::workspaces::{
+    compute_snap, panel_frame, render_slide_group_menu_items, section_header_bar, UiPalette,
+};
 
 #[derive(Default)]
 pub struct EditWorkspaceState {
@@ -23,7 +25,7 @@ pub struct EditWorkspaceState {
     pub selected_item_id: Option<ItemId>,
     pub editing_item_id: Option<ItemId>,
     pub focus_inline_editor: bool,
-    pub new_group_name: String,
+    pub custom_group_name: String,
     pub slide_clipboard: Option<Slide>,
     pub item_clipboard: Option<SlideItem>,
 }
@@ -112,46 +114,6 @@ pub fn render_edit_workspace(
                 }
             });
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut state.new_group_name)
-                        .desired_width(96.0)
-                        .hint_text("Group name"),
-                );
-                if ui.small_button("+ Group").clicked() {
-                    let name = if state.new_group_name.trim().is_empty() {
-                        format!("Section {}", show.groups.len() + 1)
-                    } else {
-                        state.new_group_name.trim().to_string()
-                    };
-                    commands.push(Command::AddSlideGroup {
-                        show_id: show.id,
-                        name,
-                        color: ColorRgba::new(59, 130, 246, 255),
-                        shortcut: None,
-                        initial_text: "New Section".to_string(),
-                    });
-                    state.new_group_name.clear();
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                for (name, color, sc) in [
-                    ("Verse", ColorRgba::new(59, 130, 246, 255), Some('V')),
-                    ("Chorus", ColorRgba::new(239, 68, 68, 255), Some('C')),
-                    ("Bridge", ColorRgba::new(168, 85, 247, 255), Some('B')),
-                ] {
-                    if ui.small_button(format!("+{name}")).clicked() {
-                        commands.push(Command::AddSlideGroup {
-                            show_id: show.id,
-                            name: name.to_string(),
-                            color,
-                            shortcut: sc,
-                            initial_text: format!("{name} lyrics"),
-                        });
-                    }
-                }
-            });
-            ui.separator();
 
             egui::ScrollArea::vertical()
                 .id_salt("edit_slide_picker")
@@ -169,10 +131,27 @@ pub fn render_edit_workspace(
                             })
                             .unwrap_or("(Slide)");
                         let selected = state.selected_slide_id == Some(rs.slide_id);
-                        let resp = ui.selectable_label(
-                            selected,
-                            format!("{}. [{}] {}", idx + 1, rs.group_name, preview),
-                        );
+                        let row_label = if rs.is_group_leader {
+                            format!("{}. [{}] {}", idx + 1, rs.group_name, preview)
+                        } else {
+                            format!("{}.   {}", idx + 1, preview)
+                        };
+                        let resp = ui
+                            .horizontal(|ui| {
+                                let (swatch_rect, _) =
+                                    ui.allocate_exact_size(Vec2::new(6.0, 18.0), Sense::hover());
+                                ui.painter().rect_filled(
+                                    swatch_rect,
+                                    1.0,
+                                    Color32::from_rgb(
+                                        rs.group_color.r,
+                                        rs.group_color.g,
+                                        rs.group_color.b,
+                                    ),
+                                );
+                                ui.selectable_label(selected, row_label)
+                            })
+                            .inner;
                         if resp.clicked() {
                             state.selected_slide_id = Some(rs.slide_id);
                             state.selected_item_id = rs.slide.items.first().map(|i| i.id);
@@ -180,6 +159,14 @@ pub fn render_edit_workspace(
                             state.focus_inline_editor = false;
                         }
                         resp.context_menu(|ui| {
+                            render_slide_group_menu_items(
+                                ui,
+                                show.id,
+                                rs,
+                                &mut state.custom_group_name,
+                                commands,
+                            );
+                            ui.separator();
                             if ui.button("Copy Slide").clicked() {
                                 state.slide_clipboard = Some(rs.slide.clone());
                                 ui.close_menu();

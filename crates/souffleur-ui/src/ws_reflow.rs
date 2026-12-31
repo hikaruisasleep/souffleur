@@ -17,7 +17,11 @@ pub fn show_to_reflow_text(show: &Show) -> String {
         let Some(group) = show.groups.get(&entry.group_id) else {
             continue;
         };
-        let mut block = vec![format!("[{}]", group.name)];
+        let mut block = if group.is_grouped() {
+            vec![format!("[{}]", group.name)]
+        } else {
+            Vec::new()
+        };
         for slide in group.all_slides() {
             let text: Vec<&str> = slide
                 .items

@@ -732,7 +732,8 @@ impl OperatorApp {
         }
     }
 
-    /// Routes a named keypress through the active [`KeyBindingsConfig`].
+    /// Routes a named keypress through the active [`KeyBindingsConfig`], per-slide hotkeys,
+    /// and group jump bindings.
     pub fn handle_shortcut_key_name(
         &mut self,
         key_name: &str,
@@ -742,8 +743,26 @@ impl OperatorApp {
         let guard = InputGuardState {
             text_input_focused,
             ime_composing: self.ime_composing,
-            modal_open: self.quick_search.open || self.import_modal.open,
+            modal_open: self.quick_search.open
+                || self.import_modal.open
+                || self.show_ws.hotkey_capture.is_some(),
         };
+        let slide_hotkeys: Vec<(String, usize)> = self
+            .active_show
+            .as_ref()
+            .map(|show| {
+                let layout_id = self.live_state.as_ref().and_then(|l| l.active_layout_id);
+                show.resolve_layout(layout_id)
+                    .into_iter()
+                    .enumerate()
+                    .filter_map(|(idx, rs)| {
+                        rs.slide
+                            .hotkey
+                            .map(|ch| (ch.to_ascii_uppercase().to_string(), idx))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let group_bindings: Vec<(String, GroupId)> = self
             .active_show
             .as_ref()
@@ -758,11 +777,12 @@ impl OperatorApp {
             })
             .unwrap_or_default();
 
-        match KeyboardRouter::route_with_bindings(
+        match KeyboardRouter::route_with_slide_hotkeys(
             key_name,
             ctrl,
             guard,
             &self.keybindings,
+            &slide_hotkeys,
             &group_bindings,
         ) {
             Some(ShortcutAction::Execute(cmd)) => {
@@ -798,7 +818,8 @@ impl OperatorApp {
         let text_focused = ctx.wants_keyboard_input()
             || (self.active_tab == WorkspaceTab::Edit && self.edit_ws.editing_item_id.is_some())
             || (self.active_tab == WorkspaceTab::Settings
-                && self.settings_ws.capturing_binding.is_some());
+                && self.settings_ws.capturing_binding.is_some())
+            || self.show_ws.hotkey_capture.is_some();
         let mut detected_keys: Vec<(&'static str, bool)> = Vec::new();
         let mut req_copy = false;
         let mut req_paste = false;
@@ -853,11 +874,15 @@ impl OperatorApp {
             && !self.quick_search.open
             && !self.import_modal.open
             && self.settings_ws.capturing_binding.is_none()
+            && self.show_ws.hotkey_capture.is_none()
         {
             self.switch_to_show_mode();
         }
-        let modal_or_ime =
-            text_focused || self.ime_composing || self.quick_search.open || self.import_modal.open;
+        let modal_or_ime = text_focused
+            || self.ime_composing
+            || self.quick_search.open
+            || self.import_modal.open
+            || self.show_ws.hotkey_capture.is_some();
         if !modal_or_ime {
             if req_copy {
                 self.copy_selection();

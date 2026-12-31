@@ -86,6 +86,8 @@ pub struct ShowMetadata {
 pub struct Slide {
     pub id: SlideId,
     pub notes: String,
+    #[serde(default)]
+    pub hotkey: Option<char>,
     pub items: Vec<SlideItem>,
 }
 
@@ -95,6 +97,7 @@ impl Slide {
         Self {
             id: SlideId::new(),
             notes: String::new(),
+            hotkey: None,
             items: vec![SlideItem {
                 id: ItemId::new(),
                 bounds: Rect::new(120.0, 140.0, 1680.0, 800.0),
@@ -544,6 +547,7 @@ impl Show {
             let new_sid = SlideId::new();
             map.insert(src.id, new_sid);
             s.id = new_sid;
+            s.hotkey = None;
             for item in &mut s.items {
                 item.id = ItemId::new();
             }

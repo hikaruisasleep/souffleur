@@ -4,7 +4,6 @@
 use souffleur_compositor::output::{MonitorInfo, OutputConfig};
 use souffleur_compositor::style::MetadataDisplayRule;
 use souffleur_control::{Command, LocaleInfoSnapshot, StatusSnapshot, StorageInfoSnapshot};
-use souffleur_core::ids::GroupId;
 use souffleur_domain::show::Show;
 use souffleur_render_vk::monitors::enumerate_windows_monitors;
 use souffleur_storage::backup::BackupManifest;
@@ -25,7 +24,6 @@ pub enum BindingTarget {
     ClearOverlays,
     ClearAudio,
     Section(String),
-    ActiveShowGroup(GroupId),
 }
 
 #[derive(Default)]
@@ -146,18 +144,6 @@ pub fn render_settings_workspace(
                     keybindings
                         .section_jump_keys
                         .insert(section, key_name.to_string());
-                }
-                BindingTarget::ActiveShowGroup(group_id) => {
-                    if let Some(show) = active_show {
-                        let ch = (key_name.len() == 1)
-                            .then(|| key_name.chars().next())
-                            .flatten();
-                        commands.push(Command::SetGroupShortcut {
-                            show_id: show.id,
-                            group_id,
-                            shortcut: ch,
-                        });
-                    }
                 }
             }
             state.capturing_binding = None;
@@ -374,23 +360,6 @@ pub fn render_settings_workspace(
                                 );
                             }
                         });
-                        if let Some(show) = active_show {
-                            ui.separator();
-                            ui.vertical(|ui| {
-                                ui.strong(format!("Active Show Groups ({})", show.metadata.title));
-                                for g in show.groups.values() {
-                                    let key_str =
-                                        g.shortcut.map(|c| c.to_string()).unwrap_or_default();
-                                    binding_button_row(
-                                        ui,
-                                        &g.name,
-                                        &key_str,
-                                        BindingTarget::ActiveShowGroup(g.id),
-                                        &mut state.capturing_binding,
-                                    );
-                                }
-                            });
-                        }
                     });
                 });
 

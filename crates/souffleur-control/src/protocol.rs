@@ -238,6 +238,19 @@ pub enum Command {
         group_id: GroupId,
         shortcut: Option<char>,
     },
+    SetSlideGroup {
+        show_id: ShowId,
+        group_id: GroupId,
+        slide_id: SlideId,
+        name: String,
+        color: ColorRgba,
+        shortcut: Option<char>,
+    },
+    ClearSlideGroup {
+        show_id: ShowId,
+        group_id: GroupId,
+        slide_id: SlideId,
+    },
     ImportTextFile {
         path: String,
         title: String,

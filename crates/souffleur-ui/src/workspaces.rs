@@ -3,8 +3,8 @@
 use egui::{Color32, Stroke};
 use souffleur_control::{Command, HistorySnapshot};
 use souffleur_core::ids::ShowId;
-use souffleur_domain::color::Rect;
-use souffleur_domain::show::ShowSummary;
+use souffleur_domain::color::{ColorRgba, Rect};
+use souffleur_domain::show::{ResolvedSlide, ShowSummary};
 
 /// Top-level operator workspaces.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -321,6 +321,95 @@ pub fn section_header_bar(
                 });
             });
         });
+}
+
+/// Standard section group presets for right-click slide grouping menus.
+pub fn slide_group_presets() -> Vec<(&'static str, ColorRgba, Option<char>)> {
+    vec![
+        ("Verse", ColorRgba::new(59, 130, 246, 255), Some('V')),
+        ("Verse 1", ColorRgba::new(37, 99, 235, 255), Some('V')),
+        ("Verse 2", ColorRgba::new(29, 78, 216, 255), None),
+        ("Verse 3", ColorRgba::new(30, 64, 175, 255), None),
+        ("Pre-Chorus", ColorRgba::new(245, 158, 11, 255), Some('P')),
+        ("Chorus", ColorRgba::new(220, 38, 38, 255), Some('C')),
+        ("Bridge", ColorRgba::new(147, 51, 234, 255), Some('B')),
+        ("Intro", ColorRgba::new(16, 185, 129, 255), Some('I')),
+        ("Vamp", ColorRgba::new(20, 184, 166, 255), None),
+        ("Turnaround", ColorRgba::new(34, 197, 94, 255), None),
+        ("Outro", ColorRgba::new(107, 114, 128, 255), Some('O')),
+        ("Tag", ColorRgba::new(236, 72, 153, 255), Some('T')),
+    ]
+}
+
+/// Renders the shared `Group ▶` submenu and `Clear Group` action inside a slide's
+/// right-click context menu (shared by both Edit and Show modes).
+pub fn render_slide_group_menu_items(
+    ui: &mut egui::Ui,
+    show_id: ShowId,
+    rs: &ResolvedSlide,
+    custom_name: &mut String,
+    commands: &mut Vec<Command>,
+) {
+    ui.menu_button("Group", |ui| {
+        for (name, color, shortcut) in slide_group_presets() {
+            let swatch = Color32::from_rgb(color.r, color.g, color.b);
+            let label = match shortcut {
+                Some(ch) => format!("{name}  [{ch}]"),
+                None => name.to_string(),
+            };
+            let clicked = ui
+                .horizontal(|ui| {
+                    let (dot_rect, _) =
+                        ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+                    ui.painter().rect_filled(dot_rect, 2.0, swatch);
+                    ui.button(label).clicked()
+                })
+                .inner;
+            if clicked {
+                commands.push(Command::SetSlideGroup {
+                    show_id,
+                    group_id: rs.group_id,
+                    slide_id: rs.slide_id,
+                    name: name.to_string(),
+                    color,
+                    shortcut,
+                });
+                ui.close_menu();
+            }
+        }
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(custom_name)
+                    .desired_width(100.0)
+                    .hint_text("Custom group..."),
+            );
+            if ui.button("Set").clicked() && !custom_name.trim().is_empty() {
+                commands.push(Command::SetSlideGroup {
+                    show_id,
+                    group_id: rs.group_id,
+                    slide_id: rs.slide_id,
+                    name: custom_name.trim().to_string(),
+                    color: ColorRgba::new(59, 130, 246, 255),
+                    shortcut: None,
+                });
+                custom_name.clear();
+                ui.close_menu();
+            }
+        });
+    });
+
+    let clear_resp = ui.add_enabled(rs.is_group_leader, egui::Button::new("Clear Group"));
+    if clear_resp.clicked() {
+        commands.push(Command::ClearSlideGroup {
+            show_id,
+            group_id: rs.group_id,
+            slide_id: rs.slide_id,
+        });
+        ui.close_menu();
+    } else if !rs.is_group_leader {
+        clear_resp.on_hover_text("Only a group leader can be cleared");
+    }
 }
 
 /// Center-axis snapline indicators for the Edit WYSIWYG canvas.

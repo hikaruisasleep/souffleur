@@ -611,3 +611,160 @@ fn harness_opacity_stage_overflow_and_resizable_show_render() {
         }
     }
 }
+
+#[test]
+fn harness_leader_follower_slide_grouping_and_clear_group() {
+    let clock = Arc::new(ManualMonotonicClock::new(MonotonicInstant::from_micros(
+        6_000,
+    )));
+    let runtime = Arc::new(AppRuntime::new(clock));
+
+    runtime
+        .execute(Command::CreateShow {
+            title: "Grouped Show".to_string(),
+            category: "Song".to_string(),
+        })
+        .expect("create show");
+    let show_id = match runtime.query(Query::ListShows { search: None }).unwrap() {
+        QueryResponse::Shows(s) => s[0].id,
+        other => panic!("unexpected: {other:?}"),
+    };
+
+    let fetch_slides = || match runtime.query(Query::GetShow { show_id }).unwrap() {
+        QueryResponse::Show(s) => s.resolve_layout(None),
+        other => panic!("unexpected: {other:?}"),
+    };
+
+    // 1. Blank show starts ungrouped; add 3 more ungrouped slides -> 4 ungrouped slides.
+    let s1 = fetch_slides();
+    assert_eq!(s1.len(), 1);
+    assert!(!s1[0].is_group_leader);
+    assert_eq!(s1[0].group_name, "");
+
+    for text in ["Slide 2", "Slide 3", "Slide 4"] {
+        runtime
+            .execute(Command::AddSlide {
+                show_id,
+                group_id: s1[0].group_id,
+                text: text.to_string(),
+            })
+            .expect("add slide");
+    }
+    let s = fetch_slides();
+    assert_eq!(s.len(), 4);
+    assert!(s
+        .iter()
+        .all(|r| !r.is_group_leader && r.group_name.is_empty()));
+
+    // 2. Group slide 2 as Verse 1 -> slide 1 stays ungrouped; slides 2..4 become Verse 1.
+    runtime
+        .execute(Command::SetSlideGroup {
+            show_id,
+            group_id: s[1].group_id,
+            slide_id: s[1].slide_id,
+            name: "Verse 1".to_string(),
+            color: souffleur_domain::color::ColorRgba::new(59, 130, 246, 255),
+            shortcut: Some('V'),
+        })
+        .expect("group slide 2");
+    let s = fetch_slides();
+    assert!(!s[0].is_group_leader && s[0].group_name.is_empty());
+    assert!(s[1].is_group_leader && s[1].group_name == "Verse 1");
+    assert!(!s[2].is_group_leader && s[2].group_name == "Verse 1");
+    assert!(!s[3].is_group_leader && s[3].group_name == "Verse 1");
+
+    // 3. Group slide 3 (currently inheriting Verse 1) as Chorus -> slides 3 & 4 discard Verse 1.
+    runtime
+        .execute(Command::SetSlideGroup {
+            show_id,
+            group_id: s[2].group_id,
+            slide_id: s[2].slide_id,
+            name: "Chorus".to_string(),
+            color: souffleur_domain::color::ColorRgba::new(220, 38, 38, 255),
+            shortcut: Some('C'),
+        })
+        .expect("group slide 3");
+    let s = fetch_slides();
+    assert!(s[1].is_group_leader && s[1].group_name == "Verse 1");
+    assert!(s[2].is_group_leader && s[2].group_name == "Chorus");
+    assert!(!s[3].is_group_leader && s[3].group_name == "Chorus");
+
+    // 4. Re-group leader slide 3 as Bridge -> slides 3 & 4 become Bridge; slide 2 stays Verse 1.
+    runtime
+        .execute(Command::SetSlideGroup {
+            show_id,
+            group_id: s[2].group_id,
+            slide_id: s[2].slide_id,
+            name: "Bridge".to_string(),
+            color: souffleur_domain::color::ColorRgba::new(147, 51, 234, 255),
+            shortcut: Some('B'),
+        })
+        .expect("regroup slide 3");
+    let s = fetch_slides();
+    assert!(s[1].is_group_leader && s[1].group_name == "Verse 1");
+    assert!(s[2].is_group_leader && s[2].group_name == "Bridge");
+    assert!(!s[3].is_group_leader && s[3].group_name == "Bridge");
+
+    // 5. Clear group on leader slide 3 -> slides 3 & 4 flow back into Verse 1!
+    runtime
+        .execute(Command::ClearSlideGroup {
+            show_id,
+            group_id: s[2].group_id,
+            slide_id: s[2].slide_id,
+        })
+        .expect("clear slide 3 group");
+    let s = fetch_slides();
+    assert!(s[1].is_group_leader && s[1].group_name == "Verse 1");
+    assert!(!s[2].is_group_leader && s[2].group_name == "Verse 1");
+    assert!(!s[3].is_group_leader && s[3].group_name == "Verse 1");
+
+    // 6. Clear group on leader slide 2 -> slides 2..4 flow back into slide 1's ungrouped run!
+    runtime
+        .execute(Command::ClearSlideGroup {
+            show_id,
+            group_id: s[1].group_id,
+            slide_id: s[1].slide_id,
+        })
+        .expect("clear slide 2 group");
+    let s = fetch_slides();
+    assert!(s
+        .iter()
+        .all(|r| !r.is_group_leader && r.group_name.is_empty()));
+
+    // 7. Group slide 1 as Intro, then clear slide 1 -> all 4 slides ungrouped again.
+    runtime
+        .execute(Command::SetSlideGroup {
+            show_id,
+            group_id: s[0].group_id,
+            slide_id: s[0].slide_id,
+            name: "Intro".to_string(),
+            color: souffleur_domain::color::ColorRgba::new(16, 185, 129, 255),
+            shortcut: Some('I'),
+        })
+        .expect("group slide 1");
+    let s = fetch_slides();
+    assert!(s[0].is_group_leader && s[0].group_name == "Intro");
+    assert!(!s[3].is_group_leader && s[3].group_name == "Intro");
+
+    runtime
+        .execute(Command::ClearSlideGroup {
+            show_id,
+            group_id: s[0].group_id,
+            slide_id: s[0].slide_id,
+        })
+        .expect("clear slide 1");
+    let s = fetch_slides();
+    assert!(s
+        .iter()
+        .all(|r| !r.is_group_leader && r.group_name.is_empty()));
+
+    // 8. Undo restores Intro on slide 1, Redo clears it again.
+    runtime.execute(Command::Undo).expect("undo");
+    let s = fetch_slides();
+    assert!(s[0].is_group_leader && s[0].group_name == "Intro");
+    runtime.execute(Command::Redo).expect("redo");
+    let s = fetch_slides();
+    assert!(s
+        .iter()
+        .all(|r| !r.is_group_leader && r.group_name.is_empty()));
+}

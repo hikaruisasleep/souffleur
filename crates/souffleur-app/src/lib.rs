@@ -1002,6 +1002,54 @@ impl ControlSurface for AppRuntime {
                     &mut emitted,
                 );
             }
+            Command::SetSlideGroup {
+                show_id,
+                group_id,
+                slide_id,
+                name,
+                color,
+                shortcut,
+            } => {
+                let mut next_doc = guard.document.clone();
+                let show = next_doc
+                    .shows
+                    .get_mut(&show_id)
+                    .ok_or_else(|| ControlError::NotFound(format!("show {show_id}")))?;
+                show.set_slide_group(group_id, slide_id, name, color, shortcut)
+                    .map_err(map_domain_error)?;
+                show.metadata.modified_at_unix = now_unix;
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Set slide group",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
+            Command::ClearSlideGroup {
+                show_id,
+                group_id,
+                slide_id,
+            } => {
+                let layout_override = guard.active_layout_override;
+                let mut next_doc = guard.document.clone();
+                let show = next_doc
+                    .shows
+                    .get_mut(&show_id)
+                    .ok_or_else(|| ControlError::NotFound(format!("show {show_id}")))?;
+                show.clear_slide_group(layout_override, group_id, slide_id)
+                    .map_err(map_domain_error)?;
+                show.metadata.modified_at_unix = now_unix;
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Clear slide group",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
             Command::ImportTextFile {
                 path,
                 title,

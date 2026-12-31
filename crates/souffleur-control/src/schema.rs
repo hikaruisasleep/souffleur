@@ -205,6 +205,18 @@ pub fn build_schema_catalog() -> SchemaCatalog {
             json!({"type": "object", "required": ["show_id", "group_id"]}),
         ),
         op(
+            "set_slide_group",
+            OperationKind::Command,
+            "Set a slide as a group leader so it and all following ungrouped slides share the group.",
+            json!({"type": "object", "required": ["show_id", "group_id", "slide_id", "name", "color"]}),
+        ),
+        op(
+            "clear_slide_group",
+            OperationKind::Command,
+            "Clear a group leader so it and its following ungrouped slides inherit the prior group or become ungrouped.",
+            json!({"type": "object", "required": ["show_id", "group_id", "slide_id"]}),
+        ),
+        op(
             "import_text_file",
             OperationKind::Command,
             "Import a UTF-8 plain-text lyrics file into a new Show.",

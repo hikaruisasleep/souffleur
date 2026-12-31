@@ -15,7 +15,10 @@ use souffleur_storage::layout::KeyBindingsConfig;
 
 use crate::canvas::{render_composed_frame, render_slide_card, TextureCache};
 use crate::shortcuts::resolve_group_jump_key;
-use crate::workspaces::{panel_frame, section_card_frame, section_header_bar, UiPalette};
+use crate::workspaces::{
+    panel_frame, render_slide_group_menu_items, section_card_frame, section_header_bar, UiPalette,
+};
+use crate::ws_edit::clone_slide_with_fresh_ids;
 
 #[derive(Default)]
 pub struct ShowWorkspaceState {
@@ -24,6 +27,7 @@ pub struct ShowWorkspaceState {
     pub new_section_name: String,
     pub new_layout_name: String,
     pub draft_layout_groups: Vec<GroupId>,
+    pub custom_group_name: String,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -483,7 +487,7 @@ pub fn render_show_workspace(
                     // Quick arrangement builder (allows repeating Chorus without duplicating text).
                     ui.collapsing("Build Custom Arrangement", |ui| {
                         ui.horizontal_wrapped(|ui| {
-                            for g in show.groups.values() {
+                            for g in show.groups.values().filter(|g| g.is_grouped()) {
                                 if ui.small_button(format!("+ {}", g.name)).clicked() {
                                     state.draft_layout_groups.push(g.id);
                                 }
@@ -521,20 +525,15 @@ pub fn render_show_workspace(
                 });
 
                 let resolved = show.resolve_layout(live_state.and_then(|s| s.active_layout_id));
+                let total_slides = resolved.len();
                 egui::Frame::NONE
                     .inner_margin(egui::Margin::same(10))
                     .show(ui, |ui| {
                         egui::ScrollArea::vertical()
                             .id_salt("slides_grid_scroll")
                             .show(ui, |ui| {
-                                let mut last_occ: Option<usize> = None;
                                 ui.horizontal_wrapped(|ui| {
                                     for (idx, rs) in resolved.iter().enumerate() {
-                                        let is_group_start = last_occ != Some(rs.occurrence_index);
-                                        if is_group_start {
-                                            last_occ = Some(rs.occurrence_index);
-                                        }
-
                                         let is_live = live_state
                                             .and_then(|s| s.current_slide_index)
                                             == Some(idx);
@@ -550,7 +549,7 @@ pub fn render_show_workspace(
                                         );
                                         let group_sc =
                                             show.groups.get(&rs.group_id).and_then(|g| g.shortcut);
-                                        let shortcut_key = if is_group_start {
+                                        let shortcut_key = if rs.is_group_leader {
                                             resolve_group_jump_key(
                                                 &rs.group_name,
                                                 group_sc,
@@ -564,7 +563,7 @@ pub fn render_show_workspace(
                                             rect,
                                             &rs.slide,
                                             idx + 1,
-                                            is_group_start.then_some(rs.group_name.as_str()),
+                                            rs.is_group_leader.then_some(rs.group_name.as_str()),
                                             shortcut_key.as_deref(),
                                             rs.group_color,
                                             is_live,
@@ -576,6 +575,40 @@ pub fn render_show_workspace(
                                             commands
                                                 .push(Command::JumpToSlide { slide_index: idx });
                                         }
+                                        resp.context_menu(|ui| {
+                                            render_slide_group_menu_items(
+                                                ui,
+                                                show.id,
+                                                rs,
+                                                &mut state.custom_group_name,
+                                                commands,
+                                            );
+                                            ui.separator();
+                                            if ui.button("Duplicate Slide").clicked() {
+                                                let dup = clone_slide_with_fresh_ids(&rs.slide);
+                                                commands.push(Command::InsertSlide {
+                                                    show_id: show.id,
+                                                    group_id: rs.group_id,
+                                                    after_slide_id: Some(rs.slide_id),
+                                                    slide: dup,
+                                                });
+                                                ui.close_menu();
+                                            }
+                                            if ui
+                                                .add_enabled(
+                                                    total_slides > 1,
+                                                    egui::Button::new("Delete Slide"),
+                                                )
+                                                .clicked()
+                                            {
+                                                commands.push(Command::RemoveSlide {
+                                                    show_id: show.id,
+                                                    group_id: rs.group_id,
+                                                    slide_id: rs.slide_id,
+                                                });
+                                                ui.close_menu();
+                                            }
+                                        });
                                     }
                                 });
                             });

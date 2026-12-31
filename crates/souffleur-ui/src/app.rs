@@ -15,7 +15,7 @@ use souffleur_control::{
 use souffleur_core::ids::{GroupId, ItemId, OutputId};
 use souffleur_domain::overlay::Overlay;
 use souffleur_domain::project::{Project, ProjectItemKind};
-use souffleur_domain::show::{Show, ShowSummary};
+use souffleur_domain::show::{Show, ShowSummary, Slide};
 use souffleur_domain::template::Template;
 use souffleur_media::transport::PlaybackState;
 use souffleur_render_vk::monitors::enumerate_windows_monitors;
@@ -36,7 +36,9 @@ use crate::workspaces::{
     panel_frame, render_history_controls, render_import_show_modal, render_quick_search_modal,
     DrawerTab, ImportShowModalState, QuickSearchState, UiTheme, WorkspaceTab,
 };
-use crate::ws_edit::{render_edit_workspace, EditWorkspaceState};
+use crate::ws_edit::{
+    clone_item_with_fresh_id, clone_slide_with_fresh_ids, render_edit_workspace, EditWorkspaceState,
+};
 use crate::ws_reflow::render_reflow_workspace;
 use crate::ws_settings::{render_settings_workspace, SettingsWorkspaceState};
 use crate::ws_show::{render_show_workspace, ShowWorkspaceState};
@@ -77,6 +79,7 @@ pub struct OperatorApp {
     pub show_ws: ShowWorkspaceState,
     pub edit_ws: EditWorkspaceState,
     pub settings_ws: SettingsWorkspaceState,
+    pub slide_clipboard: Vec<Slide>,
     pub theme: UiTheme,
     pub quick_search: QuickSearchState,
     pub import_modal: ImportShowModalState,
@@ -175,6 +178,7 @@ impl OperatorApp {
             show_ws: ShowWorkspaceState::default(),
             edit_ws: EditWorkspaceState::default(),
             settings_ws: SettingsWorkspaceState::default(),
+            slide_clipboard: Vec::new(),
             theme: UiTheme::Dark,
             quick_search: QuickSearchState::default(),
             import_modal: ImportShowModalState::default(),
@@ -487,6 +491,216 @@ impl OperatorApp {
         }
     }
 
+    /// Switches immediately to Show mode (`Ctrl+S`), finishing any active inline text edit.
+    pub fn switch_to_show_mode(&mut self) {
+        self.edit_ws.editing_item_id = None;
+        self.edit_ws.focus_inline_editor = false;
+        self.active_tab = WorkspaceTab::Show;
+    }
+
+    /// Copies the current Show slide selection (or active Edit item/slide) into the clipboard.
+    pub fn copy_selection(&mut self) -> bool {
+        let Some(show) = &self.active_show else {
+            return false;
+        };
+        let resolved =
+            show.resolve_layout(self.live_state.as_ref().and_then(|l| l.active_layout_id));
+        match self.active_tab {
+            WorkspaceTab::Show => {
+                let selected: std::collections::HashSet<_> =
+                    self.show_ws.selected_slide_ids.iter().copied().collect();
+                let mut copied: Vec<Slide> = resolved
+                    .iter()
+                    .filter(|r| selected.contains(&r.slide_id))
+                    .map(|r| r.slide.clone())
+                    .collect();
+                if copied.is_empty() {
+                    if let Some(live_idx) =
+                        self.live_state.as_ref().and_then(|l| l.current_slide_index)
+                    {
+                        if let Some(rs) = resolved.get(live_idx) {
+                            copied.push(rs.slide.clone());
+                        }
+                    }
+                }
+                if copied.is_empty() {
+                    return false;
+                }
+                self.slide_clipboard = copied;
+                true
+            }
+            WorkspaceTab::Edit => {
+                let current_rs = resolved
+                    .iter()
+                    .find(|r| Some(r.slide_id) == self.edit_ws.selected_slide_id)
+                    .or_else(|| resolved.first());
+                let Some(rs) = current_rs else {
+                    return false;
+                };
+                if let Some(item_id) = self.edit_ws.selected_item_id {
+                    if let Some(item) = rs.slide.items.iter().find(|i| i.id == item_id) {
+                        self.edit_ws.item_clipboard = Some(item.clone());
+                        return true;
+                    }
+                }
+                self.slide_clipboard = vec![rs.slide.clone()];
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Pastes the clipboard into the active Show or Edit workspace (`Ctrl+V`).
+    pub fn paste_clipboard(&mut self) -> bool {
+        let Some(show) = self.active_show.clone() else {
+            return false;
+        };
+        let resolved =
+            show.resolve_layout(self.live_state.as_ref().and_then(|l| l.active_layout_id));
+        match self.active_tab {
+            WorkspaceTab::Show => {
+                if self.slide_clipboard.is_empty() {
+                    return false;
+                }
+                let selected: std::collections::HashSet<_> =
+                    self.show_ws.selected_slide_ids.iter().copied().collect();
+                let anchor_rs = resolved
+                    .iter()
+                    .rfind(|r| selected.contains(&r.slide_id))
+                    .or_else(|| {
+                        self.live_state
+                            .as_ref()
+                            .and_then(|l| l.current_slide_index)
+                            .and_then(|idx| resolved.get(idx))
+                    })
+                    .or_else(|| resolved.last());
+                let Some(rs) = anchor_rs else {
+                    return false;
+                };
+                let pasted: Vec<Slide> = self
+                    .slide_clipboard
+                    .iter()
+                    .map(clone_slide_with_fresh_ids)
+                    .collect();
+                self.show_ws.selected_slide_ids = pasted.iter().map(|s| s.id).collect();
+                self.dispatch(Command::InsertSlides {
+                    show_id: show.id,
+                    group_id: rs.group_id,
+                    after_slide_id: Some(rs.slide_id),
+                    slides: pasted,
+                });
+                true
+            }
+            WorkspaceTab::Edit => {
+                let current_rs = resolved
+                    .iter()
+                    .find(|r| Some(r.slide_id) == self.edit_ws.selected_slide_id)
+                    .or_else(|| resolved.first());
+                let Some(rs) = current_rs else {
+                    return false;
+                };
+                if self.edit_ws.selected_item_id.is_some() {
+                    if let Some(clip) = &self.edit_ws.item_clipboard {
+                        let pasted = clone_item_with_fresh_id(clip, (32.0, 32.0));
+                        self.edit_ws.selected_item_id = Some(pasted.id);
+                        self.dispatch(Command::AddSlideItem {
+                            show_id: show.id,
+                            group_id: rs.group_id,
+                            slide_id: rs.slide_id,
+                            item: pasted,
+                        });
+                        return true;
+                    }
+                }
+                if self.slide_clipboard.is_empty() {
+                    return false;
+                }
+                let pasted: Vec<Slide> = self
+                    .slide_clipboard
+                    .iter()
+                    .map(clone_slide_with_fresh_ids)
+                    .collect();
+                if let Some(first) = pasted.first() {
+                    self.edit_ws.selected_slide_id = Some(first.id);
+                }
+                self.dispatch(Command::InsertSlides {
+                    show_id: show.id,
+                    group_id: rs.group_id,
+                    after_slide_id: Some(rs.slide_id),
+                    slides: pasted,
+                });
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Deletes the selected slides in Show mode or selected item/slide in Edit mode (`Delete`).
+    pub fn delete_selection(&mut self) -> bool {
+        let Some(show) = self.active_show.clone() else {
+            return false;
+        };
+        let resolved =
+            show.resolve_layout(self.live_state.as_ref().and_then(|l| l.active_layout_id));
+        match self.active_tab {
+            WorkspaceTab::Show => {
+                if self.show_ws.selected_slide_ids.is_empty() {
+                    return false;
+                }
+                let selected: std::collections::HashSet<_> =
+                    self.show_ws.selected_slide_ids.iter().copied().collect();
+                let targets: Vec<(GroupId, souffleur_core::ids::SlideId)> = resolved
+                    .iter()
+                    .filter(|r| selected.contains(&r.slide_id))
+                    .map(|r| (r.group_id, r.slide_id))
+                    .collect();
+                if targets.is_empty() || targets.len() >= resolved.len() {
+                    return false;
+                }
+                self.show_ws.selected_slide_ids.clear();
+                self.dispatch(Command::RemoveSlides {
+                    show_id: show.id,
+                    targets,
+                });
+                true
+            }
+            WorkspaceTab::Edit => {
+                if self.edit_ws.editing_item_id.is_some() {
+                    return false;
+                }
+                let current_rs = resolved
+                    .iter()
+                    .find(|r| Some(r.slide_id) == self.edit_ws.selected_slide_id)
+                    .or_else(|| resolved.first());
+                let Some(rs) = current_rs else {
+                    return false;
+                };
+                if let Some(item_id) = self.edit_ws.selected_item_id {
+                    if rs.slide.items.iter().any(|i| i.id == item_id) {
+                        self.edit_ws.selected_item_id = None;
+                        self.dispatch(Command::RemoveSlideItem {
+                            show_id: show.id,
+                            group_id: rs.group_id,
+                            slide_id: rs.slide_id,
+                            item_id,
+                        });
+                        return true;
+                    }
+                }
+                if resolved.len() > 1 {
+                    self.dispatch(Command::RemoveSlide {
+                        show_id: show.id,
+                        group_id: rs.group_id,
+                        slide_id: rs.slide_id,
+                    });
+                    return true;
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
     /// Routes a keyboard shortcut with explicit text-input and IME guards.
     pub fn handle_shortcut(&mut self, key: ShortcutKey, text_input_focused: bool) -> bool {
         let guard = InputGuardState {
@@ -586,6 +800,10 @@ impl OperatorApp {
             || (self.active_tab == WorkspaceTab::Settings
                 && self.settings_ws.capturing_binding.is_some());
         let mut detected_keys: Vec<(&'static str, bool)> = Vec::new();
+        let mut req_copy = false;
+        let mut req_paste = false;
+        let mut req_delete = false;
+        let mut req_show_mode = false;
         ctx.input(|i| {
             for event in &i.events {
                 if let egui::Event::Ime(ime) = event {
@@ -598,6 +816,9 @@ impl OperatorApp {
                         }
                     }
                 }
+                if let egui::Event::Copy = event {
+                    req_copy = true;
+                }
                 if let egui::Event::Key {
                     key,
                     pressed: true,
@@ -605,12 +826,49 @@ impl OperatorApp {
                     ..
                 } = event
                 {
+                    let ctrl = modifiers.ctrl || modifiers.command;
+                    if ctrl && *key == egui::Key::C {
+                        req_copy = true;
+                        continue;
+                    }
+                    if ctrl && *key == egui::Key::V {
+                        req_paste = true;
+                        continue;
+                    }
+                    if ctrl && *key == egui::Key::S {
+                        req_show_mode = true;
+                        continue;
+                    }
+                    if !ctrl && !modifiers.alt && *key == egui::Key::Delete {
+                        req_delete = true;
+                        continue;
+                    }
                     if let Some(name) = format_egui_key(*key) {
-                        detected_keys.push((name, modifiers.ctrl || modifiers.command));
+                        detected_keys.push((name, ctrl));
                     }
                 }
             }
         });
+        if req_show_mode
+            && !self.quick_search.open
+            && !self.import_modal.open
+            && self.settings_ws.capturing_binding.is_none()
+        {
+            self.switch_to_show_mode();
+        }
+        let modal_or_ime =
+            text_focused || self.ime_composing || self.quick_search.open || self.import_modal.open;
+        if !modal_or_ime {
+            if req_copy {
+                self.copy_selection();
+            }
+            if req_paste {
+                self.paste_clipboard();
+            }
+            if req_delete {
+                self.delete_selection();
+            }
+        }
         for (key_name, ctrl) in detected_keys {
             self.handle_shortcut_key_name(key_name, ctrl, text_focused);
         }
@@ -757,6 +1015,7 @@ impl OperatorApp {
                     &wall_clock,
                     &mut self.textures,
                     palette,
+                    &mut self.slide_clipboard,
                     &mut self.import_modal.open,
                     &mut pending_commands,
                 ),
@@ -764,7 +1023,11 @@ impl OperatorApp {
                     ui,
                     &mut self.edit_ws,
                     self.active_show.as_ref(),
+                    &mut self.textures,
+                    timer_remaining,
+                    &wall_clock,
                     palette,
+                    &mut self.slide_clipboard,
                     &mut pending_commands,
                 ),
                 WorkspaceTab::Reflow => render_reflow_workspace(

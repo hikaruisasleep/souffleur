@@ -221,10 +221,20 @@ pub enum Command {
         after_slide_id: Option<SlideId>,
         slide: Slide,
     },
+    InsertSlides {
+        show_id: ShowId,
+        group_id: GroupId,
+        after_slide_id: Option<SlideId>,
+        slides: Vec<Slide>,
+    },
     RemoveSlide {
         show_id: ShowId,
         group_id: GroupId,
         slide_id: SlideId,
+    },
+    RemoveSlides {
+        show_id: ShowId,
+        targets: Vec<(GroupId, SlideId)>,
     },
     AddSlideGroup {
         show_id: ShowId,

@@ -768,3 +768,152 @@ fn harness_leader_follower_slide_grouping_and_clear_group() {
         .iter()
         .all(|r| !r.is_group_leader && r.group_name.is_empty()));
 }
+
+#[test]
+fn harness_show_multi_select_clipboard_delete_and_edit_shortcuts() {
+    let clock = Arc::new(ManualMonotonicClock::new(MonotonicInstant::from_micros(
+        7_000,
+    )));
+    let runtime = Arc::new(AppRuntime::new(clock));
+
+    runtime
+        .execute(Command::CreateShow {
+            title: "Multi Select Show".to_string(),
+            category: "Song".to_string(),
+        })
+        .expect("create show");
+    let show_id = match runtime.query(Query::ListShows { search: None }).unwrap() {
+        QueryResponse::Shows(s) => s[0].id,
+        other => panic!("unexpected: {other:?}"),
+    };
+    let s0 = match runtime.query(Query::GetShow { show_id }).unwrap() {
+        QueryResponse::Show(s) => s.resolve_layout(None),
+        other => panic!("unexpected: {other:?}"),
+    };
+    for txt in ["Slide Two", "Slide Three"] {
+        runtime
+            .execute(Command::AddSlide {
+                show_id,
+                group_id: s0[0].group_id,
+                text: txt.to_string(),
+            })
+            .expect("add slide");
+    }
+    runtime
+        .execute(Command::ActivateShow {
+            show_id,
+            layout_override: None,
+            project_item_id: None,
+        })
+        .expect("activate show");
+
+    let mut app = OperatorApp::new(runtime.clone());
+    app.active_tab = WorkspaceTab::Show;
+    let ctx = egui::Context::default();
+    let _ = ctx.run(egui::RawInput::default(), |ctx| app.render_ui(ctx));
+
+    let slides = app
+        .active_show
+        .as_ref()
+        .expect("active show")
+        .resolve_layout(None);
+    assert_eq!(slides.len(), 3);
+    assert_eq!(
+        app.live_state.as_ref().and_then(|l| l.current_slide_index),
+        Some(0)
+    );
+
+    // 1. Separate active vs selected: select slides 1 & 2 while slide 0 stays live.
+    app.show_ws.selected_slide_ids = vec![slides[1].slide_id, slides[2].slide_id];
+    assert_eq!(
+        app.live_state.as_ref().and_then(|l| l.current_slide_index),
+        Some(0)
+    );
+
+    // 2. Ctrl+C and Ctrl+V multi-copy and multi-paste 2 slides atomically.
+    let mut copy_in = egui::RawInput::default();
+    copy_in.events.push(egui::Event::Key {
+        key: egui::Key::C,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::CTRL,
+    });
+    let _ = ctx.run(copy_in, |ctx| app.render_ui(ctx));
+    assert_eq!(app.slide_clipboard.len(), 2);
+
+    let mut paste_in = egui::RawInput::default();
+    paste_in.events.push(egui::Event::Key {
+        key: egui::Key::V,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::CTRL,
+    });
+    let _ = ctx.run(paste_in, |ctx| app.render_ui(ctx));
+    let after_paste = app
+        .active_show
+        .as_ref()
+        .expect("active show")
+        .resolve_layout(None);
+    assert_eq!(after_paste.len(), 5);
+    assert_eq!(app.show_ws.selected_slide_ids.len(), 2);
+    assert_eq!(
+        app.live_state.as_ref().and_then(|l| l.current_slide_index),
+        Some(0)
+    );
+
+    // 3. Delete removes the 2 selected pasted slides in one atomic step.
+    let mut del_in = egui::RawInput::default();
+    del_in.events.push(egui::Event::Key {
+        key: egui::Key::Delete,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    let _ = ctx.run(del_in, |ctx| app.render_ui(ctx));
+    let after_del = app
+        .active_show
+        .as_ref()
+        .expect("active show")
+        .resolve_layout(None);
+    assert_eq!(after_del.len(), 3);
+
+    // 4. Edit mode: Delete removes selected text box item, and Ctrl+S switches to Show mode.
+    app.active_tab = WorkspaceTab::Edit;
+    let first_slide = &after_del[0];
+    let item_id = first_slide.slide.items[0].id;
+    app.edit_ws.selected_slide_id = Some(first_slide.slide_id);
+    app.edit_ws.selected_item_id = Some(item_id);
+    let _ = ctx.run(egui::RawInput::default(), |ctx| app.render_ui(ctx));
+
+    let mut del_item_in = egui::RawInput::default();
+    del_item_in.events.push(egui::Event::Key {
+        key: egui::Key::Delete,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    let _ = ctx.run(del_item_in, |ctx| app.render_ui(ctx));
+    let after_item_del = app
+        .active_show
+        .as_ref()
+        .expect("active show")
+        .resolve_layout(None);
+    assert!(after_item_del[0].slide.items.is_empty());
+
+    app.edit_ws.editing_item_id = Some(item_id);
+    let mut ctrl_s_in = egui::RawInput::default();
+    ctrl_s_in.events.push(egui::Event::Key {
+        key: egui::Key::S,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::CTRL,
+    });
+    let _ = ctx.run(ctrl_s_in, |ctx| app.render_ui(ctx));
+    assert_eq!(app.active_tab, WorkspaceTab::Show);
+    assert_eq!(app.edit_ws.editing_item_id, None);
+}

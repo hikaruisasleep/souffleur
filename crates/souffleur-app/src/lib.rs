@@ -862,6 +862,113 @@ impl ControlSurface for AppRuntime {
                     &mut emitted,
                 );
             }
+            Command::InsertSlides {
+                show_id,
+                group_id,
+                after_slide_id,
+                slides,
+            } => {
+                if slides.is_empty() {
+                    return Ok(emitted);
+                }
+                let mut next_doc = guard.document.clone();
+                let show = next_doc
+                    .shows
+                    .get_mut(&show_id)
+                    .ok_or_else(|| ControlError::NotFound(format!("show {show_id}")))?;
+                let group = show
+                    .groups
+                    .get_mut(&group_id)
+                    .ok_or_else(|| ControlError::NotFound(format!("group {group_id}")))?;
+                let insert_pos = match after_slide_id {
+                    Some(target_id) if group.parent_slide.id == target_id => 0,
+                    Some(target_id) => group
+                        .child_slides
+                        .iter()
+                        .position(|s| s.id == target_id)
+                        .map_or(group.child_slides.len(), |pos| pos + 1),
+                    None => group.child_slides.len(),
+                };
+                group.child_slides.splice(insert_pos..insert_pos, slides);
+                show.metadata.modified_at_unix = now_unix;
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Insert slides",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
+            Command::RemoveSlides { show_id, targets } => {
+                if targets.is_empty() {
+                    return Ok(emitted);
+                }
+                let mut next_doc = guard.document.clone();
+                let show = next_doc
+                    .shows
+                    .get_mut(&show_id)
+                    .ok_or_else(|| ControlError::NotFound(format!("show {show_id}")))?;
+
+                let mut seen = std::collections::HashSet::new();
+                let unique_targets: Vec<(
+                    souffleur_core::ids::GroupId,
+                    souffleur_core::ids::SlideId,
+                )> = targets.into_iter().filter(|t| seen.insert(*t)).collect();
+
+                let total_slides: usize =
+                    show.groups.values().map(|g| 1 + g.child_slides.len()).sum();
+                if unique_targets.len() >= total_slides {
+                    return Err(ControlError::InvalidState(
+                        "cannot remove all slides in a show".to_string(),
+                    ));
+                }
+
+                for (group_id, slide_id) in unique_targets {
+                    let only_slide_in_group = show.groups.get(&group_id).is_some_and(|g| {
+                        g.parent_slide.id == slide_id && g.child_slides.is_empty()
+                    });
+                    if only_slide_in_group {
+                        if show.groups.len() <= 1 {
+                            return Err(ControlError::InvalidState(
+                                "cannot remove the only slide in a show".to_string(),
+                            ));
+                        }
+                        show.groups.remove(&group_id);
+                        for layout in show.layouts.values_mut() {
+                            layout.entries.retain(|e| e.group_id != group_id);
+                        }
+                    } else if let Some(group) = show.groups.get_mut(&group_id) {
+                        if group.parent_slide.id == slide_id {
+                            if !group.child_slides.is_empty() {
+                                group.parent_slide = group.child_slides.remove(0);
+                            }
+                        } else {
+                            group.child_slides.retain(|s| s.id != slide_id);
+                        }
+                    }
+                }
+
+                show.metadata.modified_at_unix = now_unix;
+                let remaining = show.resolve_layout(guard.active_layout_override).len();
+                if guard.active_show_id == Some(show_id) {
+                    if remaining == 0 {
+                        guard.current_slide_index = None;
+                    } else if let Some(idx) = guard.current_slide_index {
+                        if idx >= remaining {
+                            guard.current_slide_index = Some(remaining - 1);
+                        }
+                    }
+                }
+                commit_domain_edit(
+                    &mut guard,
+                    next_doc,
+                    "Remove slides",
+                    now,
+                    self.max_event_history,
+                    &mut emitted,
+                );
+            }
             Command::RemoveSlide {
                 show_id,
                 group_id,

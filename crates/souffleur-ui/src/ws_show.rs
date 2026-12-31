@@ -1,15 +1,16 @@
 //! Show (Live Control) workspace: resizable project playlist, layout builder,
-//! 16:9 slide grid, dual live output previews, layer clear bar, and media/audio transport.
+//! 16:9 slide grid with box-selection and active-vs-selected separation,
+//! dual live output previews, layer clear bar, and media/audio transport.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
-use egui::{Color32, Sense, Vec2};
+use egui::{Color32, Pos2, Rect as EguiRect, Sense, Stroke, Vec2};
 use souffleur_compositor::compositor::ComposedFrame;
 use souffleur_control::{Command, LayerKind, LiveStateSnapshot, PlaybackSnapshot};
-use souffleur_core::ids::{GroupId, ItemId, ProjectId, ShowId};
+use souffleur_core::ids::{GroupId, ItemId, ProjectId, ShowId, SlideId};
 use souffleur_domain::color::ColorRgba;
 use souffleur_domain::project::{Project, ProjectItemKind};
-use souffleur_domain::show::{Show, ShowSummary};
+use souffleur_domain::show::{Show, ShowSummary, Slide};
 use souffleur_media::transport::{MediaLayerTarget, PlaybackState};
 use souffleur_storage::layout::KeyBindingsConfig;
 
@@ -28,6 +29,12 @@ pub struct ShowWorkspaceState {
     pub new_layout_name: String,
     pub draft_layout_groups: Vec<GroupId>,
     pub custom_group_name: String,
+    pub selected_slide_ids: Vec<SlideId>,
+    pub selection_anchor: Option<usize>,
+    pub marquee_origin: Option<Pos2>,
+    pub marquee_rect: Option<EguiRect>,
+    pub adding_project: bool,
+    pub adding_section: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -47,6 +54,7 @@ pub fn render_show_workspace(
     wall_clock: &str,
     textures: &mut TextureCache,
     palette: UiPalette,
+    slide_clipboard: &mut Vec<Slide>,
     open_import_modal: &mut bool,
     commands: &mut Vec<Command>,
 ) {
@@ -60,54 +68,83 @@ pub fn render_show_workspace(
     egui::SidePanel::left("show_projects_panel")
         .resizable(true)
         .default_width(240.0)
-        .width_range(150.0..=460.0)
+        .width_range(160.0..=460.0)
         .frame(panel_frame(
             palette.sidebar_bg,
             palette.seam_border,
             egui::Margin::same(8),
         ))
         .show_inside(ui, |ui| {
-            section_header_bar(ui, palette, "PROJECTS", |_| {});
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut state.new_project_name)
-                        .desired_width(110.0)
-                        .hint_text("Project name"),
-                );
-                if ui.button("+ Project").clicked() {
-                    let name = if state.new_project_name.trim().is_empty() {
-                        "Sunday Service".to_string()
-                    } else {
-                        state.new_project_name.trim().to_string()
-                    };
-                    commands.push(Command::CreateProject {
-                        name,
-                        folder_id: None,
-                    });
-                    state.new_project_name.clear();
+            section_header_bar(ui, palette, "PROJECTS", |ui| {
+                let toggle_lbl = if state.adding_project {
+                    "Cancel"
+                } else {
+                    "+ New"
+                };
+                if ui.small_button(toggle_lbl).clicked() {
+                    state.adding_project = !state.adding_project;
                 }
             });
-            ui.horizontal_wrapped(|ui| {
-                for p in projects {
-                    let selected = state.selected_project_id == Some(p.id);
-                    if ui.selectable_label(selected, &p.name).clicked() {
-                        state.selected_project_id = Some(p.id);
+            if state.adding_project {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    let resp = ui.add(
+                        egui::TextEdit::singleline(&mut state.new_project_name)
+                            .desired_width((ui.available_width() - 48.0).max(80.0))
+                            .hint_text("Project name"),
+                    );
+                    let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if ui.small_button("Add").clicked() || enter {
+                        let name = if state.new_project_name.trim().is_empty() {
+                            "Sunday Service".to_string()
+                        } else {
+                            state.new_project_name.trim().to_string()
+                        };
+                        commands.push(Command::CreateProject {
+                            name,
+                            folder_id: None,
+                        });
+                        state.new_project_name.clear();
+                        state.adding_project = false;
                     }
+                });
+            }
+            ui.add_space(4.0);
+            for p in projects {
+                let selected = state.selected_project_id == Some(p.id);
+                let row_text = format!("{}  ({})", p.name, p.items.len());
+                if ui
+                    .add_sized(
+                        [ui.available_width(), 22.0],
+                        egui::SelectableLabel::new(selected, row_text),
+                    )
+                    .clicked()
+                {
+                    state.selected_project_id = Some(p.id);
                 }
-            });
-            ui.add_space(4.0);
-            section_header_bar(ui, palette, "SERVICE ORDER", |_| {});
-            ui.add_space(4.0);
+            }
+
+            ui.add_space(8.0);
 
             if let Some(proj) = projects
                 .iter()
                 .find(|p| Some(p.id) == state.selected_project_id)
                 .or_else(|| projects.first())
             {
-                ui.horizontal_wrapped(|ui| {
+                let items_hdr = format!("{} ITEMS", proj.items.len());
+                section_header_bar(ui, palette, &items_hdr, |ui| {
+                    if ui
+                        .small_button(if state.adding_section {
+                            "Cancel"
+                        } else {
+                            "+ Sec"
+                        })
+                        .clicked()
+                    {
+                        state.adding_section = !state.adding_section;
+                    }
                     if let Some(show) = active_show {
-                        if ui.button("+ Add Active Show").clicked() {
+                        if ui.small_button("+ Show").clicked() {
                             commands.push(Command::AddProjectItem {
                                 project_id: proj.id,
                                 item: ProjectItemKind::Show {
@@ -117,119 +154,179 @@ pub fn render_show_workspace(
                             });
                         }
                     }
-                    ui.add(
-                        egui::TextEdit::singleline(&mut state.new_section_name)
-                            .desired_width(100.0)
-                            .hint_text("Section"),
-                    );
-                    if ui.button("+ Section").clicked() {
-                        let label = if state.new_section_name.trim().is_empty() {
-                            "Section".to_string()
-                        } else {
-                            state.new_section_name.trim().to_string()
-                        };
-                        commands.push(Command::AddProjectItem {
-                            project_id: proj.id,
-                            item: ProjectItemKind::Section {
-                                label,
-                                color: ColorRgba::new(59, 130, 246, 255),
-                            },
-                        });
-                        state.new_section_name.clear();
-                    }
                 });
+                if state.adding_section {
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        let resp = ui.add(
+                            egui::TextEdit::singleline(&mut state.new_section_name)
+                                .desired_width((ui.available_width() - 48.0).max(80.0))
+                                .hint_text("Section header"),
+                        );
+                        let enter =
+                            resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        if ui.small_button("Add").clicked() || enter {
+                            let label = if state.new_section_name.trim().is_empty() {
+                                "Section".to_string()
+                            } else {
+                                state.new_section_name.trim().to_string()
+                            };
+                            commands.push(Command::AddProjectItem {
+                                project_id: proj.id,
+                                item: ProjectItemKind::Section {
+                                    label,
+                                    color: ColorRgba::new(59, 130, 246, 255),
+                                },
+                            });
+                            state.new_section_name.clear();
+                            state.adding_section = false;
+                        }
+                    });
+                }
                 ui.add_space(4.0);
 
                 egui::ScrollArea::vertical()
                     .id_salt("project_items_scroll")
                     .show(ui, |ui| {
+                        if proj.items.is_empty() {
+                            ui.small("No items in this project yet.");
+                        }
                         for (idx, item) in proj.items.iter().enumerate() {
                             let played = played_items.contains(&item.id);
-                            ui.horizontal(|ui| {
-                                match &item.kind {
-                                    ProjectItemKind::Section { label, color } => {
-                                        let c = Color32::from_rgb(color.r, color.g, color.b);
-                                        ui.colored_label(c, format!("━━ {label} ━━"));
-                                    }
-                                    ProjectItemKind::Show {
-                                        show_id,
-                                        layout_override,
-                                    } => {
-                                        let title = show_titles
-                                            .get(show_id)
-                                            .cloned()
-                                            .unwrap_or_else(|| "Show".to_string());
-                                        let is_active = live_state.and_then(|l| l.active_show_id)
-                                            == Some(*show_id);
-                                        let label = if played {
-                                            format!("✓ {title}")
-                                        } else {
-                                            format!("▶ {title}")
-                                        };
-                                        if ui.selectable_label(is_active, label).clicked() {
-                                            commands.push(Command::ActivateShow {
-                                                show_id: *show_id,
-                                                layout_override: *layout_override,
-                                                project_item_id: Some(item.id),
-                                            });
-                                        }
-                                    }
-                                    ProjectItemKind::Media { name, is_video, .. } => {
-                                        let tag = if *is_video { "Video" } else { "Image" };
-                                        if ui.button(format!("[{tag}] {name}")).clicked() {
-                                            if let ProjectItemKind::Media {
-                                                path, is_video, ..
-                                            } = &item.kind
-                                            {
-                                                commands.push(Command::LoadMedia {
-                                                    layer: MediaLayerTarget::Background,
-                                                    path: path.clone(),
-                                                    is_video: *is_video,
-                                                    duration_ms: 15_000,
-                                                    loop_playback: true,
-                                                });
-                                            }
-                                        }
-                                    }
-                                    ProjectItemKind::Audio { name, path } => {
-                                        if ui.button(format!("[Audio] {name}")).clicked() {
-                                            commands.push(Command::PlayAudioTrack {
-                                                path: path.clone(),
-                                                title: name.clone(),
-                                                duration_ms: 180_000,
-                                            });
-                                        }
-                                    }
-                                    ProjectItemKind::Overlay { overlay_id } => {
-                                        if ui.button("[Overlay]").clicked() {
-                                            commands.push(Command::TriggerOverlay {
-                                                overlay_id: *overlay_id,
-                                            });
-                                        }
-                                    }
-                                    ProjectItemKind::Pdf { name, .. } => {
-                                        ui.label(format!("[PDF] {name}"));
-                                    }
+                            let resp = match &item.kind {
+                                ProjectItemKind::Section { label, color } => {
+                                    let c = Color32::from_rgb(color.r, color.g, color.b);
+                                    egui::Frame::NONE
+                                        .fill(c.gamma_multiply(0.22))
+                                        .stroke(Stroke::new(1.0, c))
+                                        .corner_radius(3.0)
+                                        .inner_margin(egui::Margin::symmetric(6, 3))
+                                        .show(ui, |ui| {
+                                            ui.set_min_width(ui.available_width());
+                                            ui.colored_label(
+                                                c,
+                                                egui::RichText::new(label).strong().size(11.5),
+                                            )
+                                        })
+                                        .inner
                                 }
-                                if idx > 0 && ui.small_button("↑").clicked() {
+                                ProjectItemKind::Show {
+                                    show_id,
+                                    layout_override,
+                                } => {
+                                    let title = show_titles
+                                        .get(show_id)
+                                        .cloned()
+                                        .unwrap_or_else(|| "Show".to_string());
+                                    let is_active =
+                                        live_state.and_then(|l| l.active_show_id) == Some(*show_id);
+                                    let label = if played {
+                                        format!("✓  {title}")
+                                    } else {
+                                        format!("▶  {title}")
+                                    };
+                                    let r = ui.add_sized(
+                                        [ui.available_width(), 24.0],
+                                        egui::SelectableLabel::new(is_active, label),
+                                    );
+                                    if r.clicked() {
+                                        commands.push(Command::ActivateShow {
+                                            show_id: *show_id,
+                                            layout_override: *layout_override,
+                                            project_item_id: Some(item.id),
+                                        });
+                                    }
+                                    r
+                                }
+                                ProjectItemKind::Media { name, is_video, .. } => {
+                                    let tag = if *is_video { "Vid" } else { "Img" };
+                                    let r = ui.add_sized(
+                                        [ui.available_width(), 24.0],
+                                        egui::SelectableLabel::new(
+                                            false,
+                                            format!("[{tag}]  {name}"),
+                                        ),
+                                    );
+                                    if r.clicked() {
+                                        if let ProjectItemKind::Media { path, is_video, .. } =
+                                            &item.kind
+                                        {
+                                            commands.push(Command::LoadMedia {
+                                                layer: MediaLayerTarget::Background,
+                                                path: path.clone(),
+                                                is_video: *is_video,
+                                                duration_ms: 15_000,
+                                                loop_playback: true,
+                                            });
+                                        }
+                                    }
+                                    r
+                                }
+                                ProjectItemKind::Audio { name, path } => {
+                                    let r = ui.add_sized(
+                                        [ui.available_width(), 24.0],
+                                        egui::SelectableLabel::new(false, format!("[Aud]  {name}")),
+                                    );
+                                    if r.clicked() {
+                                        commands.push(Command::PlayAudioTrack {
+                                            path: path.clone(),
+                                            title: name.clone(),
+                                            duration_ms: 180_000,
+                                        });
+                                    }
+                                    r
+                                }
+                                ProjectItemKind::Overlay { overlay_id } => {
+                                    let r = ui.add_sized(
+                                        [ui.available_width(), 24.0],
+                                        egui::SelectableLabel::new(false, "[Overlay]"),
+                                    );
+                                    if r.clicked() {
+                                        commands.push(Command::TriggerOverlay {
+                                            overlay_id: *overlay_id,
+                                        });
+                                    }
+                                    r
+                                }
+                                ProjectItemKind::Pdf { name, .. } => ui.add_sized(
+                                    [ui.available_width(), 24.0],
+                                    egui::SelectableLabel::new(false, format!("[PDF]  {name}")),
+                                ),
+                            };
+
+                            resp.context_menu(|ui| {
+                                if ui
+                                    .add_enabled(idx > 0, egui::Button::new("Move Up"))
+                                    .clicked()
+                                {
                                     commands.push(Command::ReorderProjectItem {
                                         project_id: proj.id,
                                         from_index: idx,
                                         to_index: idx - 1,
                                     });
+                                    ui.close_menu();
                                 }
-                                if idx + 1 < proj.items.len() && ui.small_button("↓").clicked() {
+                                if ui
+                                    .add_enabled(
+                                        idx + 1 < proj.items.len(),
+                                        egui::Button::new("Move Down"),
+                                    )
+                                    .clicked()
+                                {
                                     commands.push(Command::ReorderProjectItem {
                                         project_id: proj.id,
                                         from_index: idx,
                                         to_index: idx + 1,
                                     });
+                                    ui.close_menu();
                                 }
-                                if ui.small_button("×").clicked() {
+                                ui.separator();
+                                if ui.button("Remove from Playlist").clicked() {
                                     commands.push(Command::RemoveProjectItem {
                                         project_id: proj.id,
                                         item_id: item.id,
                                     });
+                                    ui.close_menu();
                                 }
                             });
                         }
@@ -341,7 +438,7 @@ pub fn render_show_workspace(
                             let clear_all_btn =
                                 egui::Button::new(format!("Clear All ({})", keybindings.clear_all))
                                     .fill(palette.danger_bg)
-                                    .stroke(egui::Stroke::new(1.0, palette.danger_border));
+                                    .stroke(Stroke::new(1.0, palette.danger_border));
                             if ui.add(clear_all_btn).clicked() {
                                 commands.push(Command::ClearAll);
                             }
@@ -468,6 +565,13 @@ pub fn render_show_workspace(
                                 });
                             }
                         }
+                        if state.selected_slide_ids.len() > 1 {
+                            ui.separator();
+                            ui.colored_label(
+                                Color32::from_rgb(96, 165, 250),
+                                format!("{} selected", state.selected_slide_ids.len()),
+                            );
+                        }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.button("+ New / Import Show").clicked() {
@@ -484,7 +588,6 @@ pub fn render_show_workspace(
                     egui::Margin::symmetric(10, 4),
                 )
                 .show(ui, |ui| {
-                    // Quick arrangement builder (allows repeating Chorus without duplicating text).
                     ui.collapsing("Build Custom Arrangement", |ui| {
                         ui.horizontal_wrapped(|ui| {
                             for g in show.groups.values().filter(|g| g.is_grouped()) {
@@ -525,7 +628,16 @@ pub fn render_show_workspace(
                 });
 
                 let resolved = show.resolve_layout(live_state.and_then(|s| s.active_layout_id));
+                let valid_ids: HashSet<SlideId> = resolved.iter().map(|r| r.slide_id).collect();
+                state
+                    .selected_slide_ids
+                    .retain(|sid| valid_ids.contains(sid));
                 let total_slides = resolved.len();
+                let grid_area_rect = ui.available_rect_before_wrap();
+                let modifiers = ui.input(|i| i.modifiers);
+                let mut card_rects: Vec<(SlideId, EguiRect)> = Vec::with_capacity(resolved.len());
+                let mut any_card_interacted = false;
+
                 egui::Frame::NONE
                     .inner_margin(egui::Margin::same(10))
                     .show(ui, |ui| {
@@ -537,6 +649,8 @@ pub fn render_show_workspace(
                                         let is_live = live_state
                                             .and_then(|s| s.current_slide_index)
                                             == Some(idx);
+                                        let is_selected =
+                                            state.selected_slide_ids.contains(&rs.slide_id);
                                         let aspect = audience_frame
                                             .filter(|f| f.width > 0 && f.height > 0)
                                             .map(|f| f.width as f32 / f.height as f32)
@@ -547,6 +661,8 @@ pub fn render_show_workspace(
                                             Vec2::new(card_w, card_h),
                                             Sense::click(),
                                         );
+                                        card_rects.push((rs.slide_id, rect));
+
                                         let group_sc =
                                             show.groups.get(&rs.group_id).and_then(|g| g.shortcut);
                                         let shortcut_key = if rs.is_group_leader {
@@ -567,14 +683,49 @@ pub fn render_show_workspace(
                                             shortcut_key.as_deref(),
                                             rs.group_color,
                                             is_live,
+                                            is_selected,
                                             textures,
                                             timer_remaining_secs,
                                             wall_clock,
                                         );
-                                        if resp.clicked() {
-                                            commands
-                                                .push(Command::JumpToSlide { slide_index: idx });
+
+                                        if resp.clicked() && state.marquee_rect.is_none() {
+                                            any_card_interacted = true;
+                                            if modifiers.ctrl || modifiers.command {
+                                                if let Some(pos) = state
+                                                    .selected_slide_ids
+                                                    .iter()
+                                                    .position(|id| *id == rs.slide_id)
+                                                {
+                                                    state.selected_slide_ids.remove(pos);
+                                                } else {
+                                                    state.selected_slide_ids.push(rs.slide_id);
+                                                }
+                                                state.selection_anchor = Some(idx);
+                                            } else if modifiers.shift {
+                                                let anchor = state.selection_anchor.unwrap_or(idx);
+                                                let lo = anchor.min(idx);
+                                                let hi = anchor.max(idx);
+                                                state.selected_slide_ids = resolved[lo..=hi]
+                                                    .iter()
+                                                    .map(|r| r.slide_id)
+                                                    .collect();
+                                            } else {
+                                                state.selected_slide_ids = vec![rs.slide_id];
+                                                state.selection_anchor = Some(idx);
+                                                commands.push(Command::JumpToSlide {
+                                                    slide_index: idx,
+                                                });
+                                            }
                                         }
+                                        if resp.secondary_clicked() {
+                                            any_card_interacted = true;
+                                            if !state.selected_slide_ids.contains(&rs.slide_id) {
+                                                state.selected_slide_ids = vec![rs.slide_id];
+                                                state.selection_anchor = Some(idx);
+                                            }
+                                        }
+
                                         resp.context_menu(|ui| {
                                             render_slide_group_menu_items(
                                                 ui,
@@ -584,8 +735,64 @@ pub fn render_show_workspace(
                                                 commands,
                                             );
                                             ui.separator();
+                                            let selected_set: HashSet<SlideId> =
+                                                state.selected_slide_ids.iter().copied().collect();
+                                            let selected_slides: Vec<Slide> = resolved
+                                                .iter()
+                                                .filter(|r| selected_set.contains(&r.slide_id))
+                                                .map(|r| r.slide.clone())
+                                                .collect();
+                                            let copy_slides = if selected_slides.is_empty() {
+                                                vec![rs.slide.clone()]
+                                            } else {
+                                                selected_slides
+                                            };
+                                            let copy_label = if copy_slides.len() > 1 {
+                                                format!(
+                                                    "Copy {} Slides (Ctrl+C)",
+                                                    copy_slides.len()
+                                                )
+                                            } else {
+                                                "Copy Slide (Ctrl+C)".to_string()
+                                            };
+                                            if ui.button(copy_label).clicked() {
+                                                *slide_clipboard = copy_slides;
+                                                ui.close_menu();
+                                            }
+
+                                            let paste_label = if slide_clipboard.len() > 1 {
+                                                format!(
+                                                    "Paste {} Slides After (Ctrl+V)",
+                                                    slide_clipboard.len()
+                                                )
+                                            } else {
+                                                "Paste Slide After (Ctrl+V)".to_string()
+                                            };
+                                            if ui
+                                                .add_enabled(
+                                                    !slide_clipboard.is_empty(),
+                                                    egui::Button::new(paste_label),
+                                                )
+                                                .clicked()
+                                            {
+                                                let pasted: Vec<Slide> = slide_clipboard
+                                                    .iter()
+                                                    .map(clone_slide_with_fresh_ids)
+                                                    .collect();
+                                                state.selected_slide_ids =
+                                                    pasted.iter().map(|s| s.id).collect();
+                                                commands.push(Command::InsertSlides {
+                                                    show_id: show.id,
+                                                    group_id: rs.group_id,
+                                                    after_slide_id: Some(rs.slide_id),
+                                                    slides: pasted,
+                                                });
+                                                ui.close_menu();
+                                            }
+
                                             if ui.button("Duplicate Slide").clicked() {
                                                 let dup = clone_slide_with_fresh_ids(&rs.slide);
+                                                state.selected_slide_ids = vec![dup.id];
                                                 commands.push(Command::InsertSlide {
                                                     show_id: show.id,
                                                     group_id: rs.group_id,
@@ -594,17 +801,33 @@ pub fn render_show_workspace(
                                                 });
                                                 ui.close_menu();
                                             }
+
+                                            let del_targets: Vec<(GroupId, SlideId)> = resolved
+                                                .iter()
+                                                .filter(|r| selected_set.contains(&r.slide_id))
+                                                .map(|r| (r.group_id, r.slide_id))
+                                                .collect();
+                                            let targets = if del_targets.is_empty() {
+                                                vec![(rs.group_id, rs.slide_id)]
+                                            } else {
+                                                del_targets
+                                            };
+                                            let del_label = if targets.len() > 1 {
+                                                format!("Delete {} Slides (Del)", targets.len())
+                                            } else {
+                                                "Delete Slide (Del)".to_string()
+                                            };
                                             if ui
                                                 .add_enabled(
-                                                    total_slides > 1,
-                                                    egui::Button::new("Delete Slide"),
+                                                    total_slides > targets.len(),
+                                                    egui::Button::new(del_label),
                                                 )
                                                 .clicked()
                                             {
-                                                commands.push(Command::RemoveSlide {
+                                                state.selected_slide_ids.clear();
+                                                commands.push(Command::RemoveSlides {
                                                     show_id: show.id,
-                                                    group_id: rs.group_id,
-                                                    slide_id: rs.slide_id,
+                                                    targets,
                                                 });
                                                 ui.close_menu();
                                             }
@@ -613,6 +836,65 @@ pub fn render_show_workspace(
                                 });
                             });
                     });
+
+                // Box-selection marquee over the slides grid.
+                let (press_pos, down_pos, primary_down, primary_released) = ui.input(|i| {
+                    let pos = i.pointer.interact_pos();
+                    let pressed = i.pointer.primary_pressed();
+                    (
+                        pressed.then_some(pos).flatten(),
+                        pos,
+                        i.pointer.primary_down(),
+                        i.pointer.primary_released(),
+                    )
+                });
+                if let Some(p) = press_pos {
+                    if grid_area_rect.contains(p) {
+                        state.marquee_origin = Some(p);
+                        state.marquee_rect = None;
+                    }
+                }
+                if primary_down {
+                    if let (Some(origin), Some(curr)) = (state.marquee_origin, down_pos) {
+                        if origin.distance(curr) >= 6.0 {
+                            let mrect = EguiRect::from_two_pos(origin, curr);
+                            state.marquee_rect = Some(mrect);
+                            state.selected_slide_ids = card_rects
+                                .iter()
+                                .filter(|(_, r)| r.intersects(mrect))
+                                .map(|(sid, _)| *sid)
+                                .collect();
+                            let fg = ui.ctx().layer_painter(egui::LayerId::new(
+                                egui::Order::Foreground,
+                                ui.id().with("marquee_box"),
+                            ));
+                            fg.rect_filled(
+                                mrect,
+                                2.0,
+                                Color32::from_rgba_unmultiplied(59, 130, 246, 42),
+                            );
+                            fg.rect_stroke(
+                                mrect,
+                                2.0,
+                                Stroke::new(1.5, Color32::from_rgb(96, 165, 250)),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
+                    }
+                }
+                if primary_released {
+                    if state.marquee_rect.is_none()
+                        && !any_card_interacted
+                        && !modifiers.ctrl
+                        && !modifiers.command
+                        && !modifiers.shift
+                        && down_pos.is_some_and(|p| grid_area_rect.contains(p))
+                    {
+                        state.selected_slide_ids.clear();
+                    }
+                    state.marquee_origin = None;
+                    state.marquee_rect = None;
+                }
             } else {
                 egui::Frame::NONE
                     .inner_margin(egui::Margin::same(12))

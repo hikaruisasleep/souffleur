@@ -430,6 +430,7 @@ pub fn render_slide_card(
     shortcut_key: Option<&str>,
     accent: ColorRgba,
     is_live: bool,
+    is_selected: bool,
     textures: &mut TextureCache,
     timer_remaining_secs: Option<u64>,
     wall_clock: &str,
@@ -481,6 +482,14 @@ pub fn render_slide_card(
         wall_clock,
     );
 
+    if is_selected {
+        painter.rect_filled(
+            thumb_rect,
+            0.0,
+            Color32::from_rgba_unmultiplied(59, 130, 246, 38),
+        );
+    }
+
     if let Some(sc) = shortcut_key {
         let badge_rect =
             EguiRect::from_min_size(thumb_rect.min + Vec2::new(4.0, 4.0), Vec2::new(18.0, 16.0));
@@ -490,6 +499,21 @@ pub fn render_slide_card(
             Align2::CENTER_CENTER,
             sc,
             FontId::proportional(10.5),
+            Color32::from_rgb(15, 23, 42),
+        );
+    }
+
+    if is_live {
+        let live_rect = EguiRect::from_min_size(
+            Pos2::new(thumb_rect.right() - 36.0, thumb_rect.top() + 4.0),
+            Vec2::new(32.0, 15.0),
+        );
+        painter.rect_filled(live_rect, 3.0, Color32::from_rgb(245, 158, 11));
+        painter.text(
+            live_rect.center(),
+            Align2::CENTER_CENTER,
+            "LIVE",
+            FontId::proportional(9.5),
             Color32::from_rgb(15, 23, 42),
         );
     }
@@ -515,17 +539,34 @@ pub fn render_slide_card(
         footer_fg,
     );
 
-    let (border_w, border_color) = if is_live {
-        (2.5, Color32::from_rgb(245, 158, 11))
+    if is_live && is_selected {
+        painter.rect_stroke(
+            rect,
+            3.0,
+            Stroke::new(2.5, Color32::from_rgb(245, 158, 11)),
+            egui::StrokeKind::Inside,
+        );
+        painter.rect_stroke(
+            rect.shrink(3.0),
+            2.0,
+            Stroke::new(2.0, Color32::from_rgb(96, 165, 250)),
+            egui::StrokeKind::Inside,
+        );
     } else {
-        (1.0, Color32::from_rgb(68, 72, 84))
-    };
-    painter.rect_stroke(
-        rect,
-        3.0,
-        Stroke::new(border_w, border_color),
-        egui::StrokeKind::Inside,
-    );
+        let (border_w, border_color) = if is_live {
+            (2.5, Color32::from_rgb(245, 158, 11))
+        } else if is_selected {
+            (2.5, Color32::from_rgb(59, 130, 246))
+        } else {
+            (1.0, Color32::from_rgb(68, 72, 84))
+        };
+        painter.rect_stroke(
+            rect,
+            3.0,
+            Stroke::new(border_w, border_color),
+            egui::StrokeKind::Inside,
+        );
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

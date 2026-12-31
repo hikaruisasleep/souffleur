@@ -14,7 +14,7 @@ use souffleur_domain::item::{
 };
 use souffleur_domain::show::{Show, Slide};
 
-use crate::canvas::{paint_wrapped_rich_text, to_color32};
+use crate::canvas::{paint_wrapped_rich_text, render_slide_card, to_color32, TextureCache};
 use crate::workspaces::{
     compute_snap, panel_frame, render_slide_group_menu_items, section_header_bar, UiPalette,
 };
@@ -26,7 +26,6 @@ pub struct EditWorkspaceState {
     pub editing_item_id: Option<ItemId>,
     pub focus_inline_editor: bool,
     pub custom_group_name: String,
-    pub slide_clipboard: Option<Slide>,
     pub item_clipboard: Option<SlideItem>,
 }
 
@@ -49,11 +48,16 @@ pub fn clone_item_with_fresh_id(item: &SlideItem, offset: (f32, f32)) -> SlideIt
     cloned
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_edit_workspace(
     ui: &mut egui::Ui,
     state: &mut EditWorkspaceState,
     active_show: Option<&Show>,
+    textures: &mut TextureCache,
+    timer_remaining_secs: Option<u64>,
+    wall_clock: &str,
     palette: UiPalette,
+    slide_clipboard: &mut Vec<Slide>,
     commands: &mut Vec<Command>,
 ) {
     let Some(show) = active_show else {
@@ -118,43 +122,30 @@ pub fn render_edit_workspace(
             egui::ScrollArea::vertical()
                 .id_salt("edit_slide_picker")
                 .show(ui, |ui| {
+                    let thumb_w = (ui.available_width() - 8.0).clamp(120.0, 220.0);
+                    let thumb_h = thumb_w * 9.0 / 16.0 + 20.0;
                     for (idx, rs) in resolved.iter().enumerate() {
-                        let preview = rs
-                            .slide
-                            .items
-                            .iter()
-                            .find_map(|i| match &i.kind {
-                                SlideItemKind::RichText(rt) => {
-                                    Some(rt.text.lines().next().unwrap_or(""))
-                                }
-                                _ => None,
-                            })
-                            .unwrap_or("(Slide)");
                         let selected = state.selected_slide_id == Some(rs.slide_id);
-                        let row_label = if rs.is_group_leader {
-                            format!("{}. [{}] {}", idx + 1, rs.group_name, preview)
-                        } else {
-                            format!("{}.   {}", idx + 1, preview)
-                        };
-                        let resp = ui
-                            .horizontal(|ui| {
-                                let (swatch_rect, _) =
-                                    ui.allocate_exact_size(Vec2::new(6.0, 18.0), Sense::hover());
-                                ui.painter().rect_filled(
-                                    swatch_rect,
-                                    1.0,
-                                    Color32::from_rgb(
-                                        rs.group_color.r,
-                                        rs.group_color.g,
-                                        rs.group_color.b,
-                                    ),
-                                );
-                                ui.selectable_label(selected, row_label)
-                            })
-                            .inner;
+                        let (rect, resp) =
+                            ui.allocate_exact_size(Vec2::new(thumb_w, thumb_h), Sense::click());
+                        render_slide_card(
+                            ui,
+                            rect,
+                            &rs.slide,
+                            idx + 1,
+                            rs.is_group_leader.then_some(rs.group_name.as_str()),
+                            None,
+                            rs.group_color,
+                            false,
+                            selected,
+                            textures,
+                            timer_remaining_secs,
+                            wall_clock,
+                        );
+                        ui.add_space(4.0);
                         if resp.clicked() {
                             state.selected_slide_id = Some(rs.slide_id);
-                            state.selected_item_id = rs.slide.items.first().map(|i| i.id);
+                            state.selected_item_id = None;
                             state.editing_item_id = None;
                             state.focus_inline_editor = false;
                         }
@@ -167,15 +158,15 @@ pub fn render_edit_workspace(
                                 commands,
                             );
                             ui.separator();
-                            if ui.button("Copy Slide").clicked() {
-                                state.slide_clipboard = Some(rs.slide.clone());
+                            if ui.button("Copy Slide (Ctrl+C)").clicked() {
+                                *slide_clipboard = vec![rs.slide.clone()];
                                 ui.close_menu();
                             }
                             if ui
                                 .add_enabled(total_slides > 1, egui::Button::new("Cut Slide"))
                                 .clicked()
                             {
-                                state.slide_clipboard = Some(rs.slide.clone());
+                                *slide_clipboard = vec![rs.slide.clone()];
                                 commands.push(Command::RemoveSlide {
                                     show_id: show.id,
                                     group_id: rs.group_id,
@@ -185,21 +176,24 @@ pub fn render_edit_workspace(
                             }
                             if ui
                                 .add_enabled(
-                                    state.slide_clipboard.is_some(),
-                                    egui::Button::new("Paste Slide After"),
+                                    !slide_clipboard.is_empty(),
+                                    egui::Button::new("Paste Slide(s) After (Ctrl+V)"),
                                 )
                                 .clicked()
                             {
-                                if let Some(clip) = &state.slide_clipboard {
-                                    let pasted = clone_slide_with_fresh_ids(clip);
-                                    state.selected_slide_id = Some(pasted.id);
-                                    commands.push(Command::InsertSlide {
-                                        show_id: show.id,
-                                        group_id: rs.group_id,
-                                        after_slide_id: Some(rs.slide_id),
-                                        slide: pasted,
-                                    });
+                                let pasted: Vec<Slide> = slide_clipboard
+                                    .iter()
+                                    .map(clone_slide_with_fresh_ids)
+                                    .collect();
+                                if let Some(first) = pasted.first() {
+                                    state.selected_slide_id = Some(first.id);
                                 }
+                                commands.push(Command::InsertSlides {
+                                    show_id: show.id,
+                                    group_id: rs.group_id,
+                                    after_slide_id: Some(rs.slide_id),
+                                    slides: pasted,
+                                });
                                 ui.close_menu();
                             }
                             if ui.button("Duplicate Slide").clicked() {
@@ -299,6 +293,56 @@ pub fn render_edit_workspace(
                         }
                     });
                 }
+                ui.horizontal(|ui| {
+                    ui.label("Pos:");
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut edited.bounds.x)
+                                .range(0.0..=1920.0)
+                                .speed(2.0)
+                                .prefix("X: "),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut edited.bounds.y)
+                                .range(0.0..=1080.0)
+                                .speed(2.0)
+                                .prefix("Y: "),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Size:");
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut edited.bounds.width)
+                                .range(40.0..=1920.0)
+                                .speed(2.0)
+                                .prefix("W: "),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut edited.bounds.height)
+                                .range(30.0..=1080.0)
+                                .speed(2.0)
+                                .prefix("H: "),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                });
                 if ui
                     .add(
                         egui::Slider::new(&mut edited.opacity, 0.0..=1.0)
@@ -498,21 +542,24 @@ pub fn render_edit_workspace(
             }
             if ui
                 .add_enabled(
-                    state.slide_clipboard.is_some(),
-                    egui::Button::new("Paste Slide After Current"),
+                    !slide_clipboard.is_empty(),
+                    egui::Button::new("Paste Slide(s) After Current (Ctrl+V)"),
                 )
                 .clicked()
             {
-                if let Some(clip) = &state.slide_clipboard {
-                    let pasted = clone_slide_with_fresh_ids(clip);
-                    state.selected_slide_id = Some(pasted.id);
-                    commands.push(Command::InsertSlide {
-                        show_id: show.id,
-                        group_id,
-                        after_slide_id: Some(slide.id),
-                        slide: pasted,
-                    });
+                let pasted: Vec<Slide> = slide_clipboard
+                    .iter()
+                    .map(clone_slide_with_fresh_ids)
+                    .collect();
+                if let Some(first) = pasted.first() {
+                    state.selected_slide_id = Some(first.id);
                 }
+                commands.push(Command::InsertSlides {
+                    show_id: show.id,
+                    group_id,
+                    after_slide_id: Some(slide.id),
+                    slides: pasted,
+                });
                 ui.close_menu();
             }
         });

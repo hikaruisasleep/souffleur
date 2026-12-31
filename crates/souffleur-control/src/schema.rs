@@ -187,10 +187,22 @@ pub fn build_schema_catalog() -> SchemaCatalog {
             json!({"type": "object", "required": ["show_id", "group_id", "slide"]}),
         ),
         op(
+            "insert_slides",
+            OperationKind::Command,
+            "Insert multiple full slides in order after an optional slide ID within a Show group.",
+            json!({"type": "object", "required": ["show_id", "group_id", "slides"]}),
+        ),
+        op(
             "remove_slide",
             OperationKind::Command,
             "Remove a slide from a Show group (removing the group if it was the only slide and other groups remain).",
             json!({"type": "object", "required": ["show_id", "group_id", "slide_id"]}),
+        ),
+        op(
+            "remove_slides",
+            OperationKind::Command,
+            "Atomically remove multiple slides from a Show while keeping at least one slide remaining.",
+            json!({"type": "object", "required": ["show_id", "targets"]}),
         ),
         op(
             "add_slide_group",

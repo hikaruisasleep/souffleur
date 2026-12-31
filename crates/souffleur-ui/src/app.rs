@@ -33,8 +33,8 @@ use crate::shortcuts::{
     ShortcutKey,
 };
 use crate::workspaces::{
-    render_history_controls, render_import_show_modal, render_quick_search_modal, DrawerTab,
-    ImportShowModalState, QuickSearchState, UiTheme, WorkspaceTab,
+    panel_frame, render_history_controls, render_import_show_modal, render_quick_search_modal,
+    DrawerTab, ImportShowModalState, QuickSearchState, UiTheme, WorkspaceTab,
 };
 use crate::ws_edit::{render_edit_workspace, EditWorkspaceState};
 use crate::ws_reflow::render_reflow_workspace;
@@ -631,67 +631,94 @@ impl OperatorApp {
             .as_ref()
             .and_then(|s| s.timer_remaining_secs);
 
+        let palette = self.theme.palette();
         let mut pending_commands: Vec<Command> = Vec::new();
 
-        egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.heading("souffleur");
-                ui.separator();
-                for tab in WorkspaceTab::ALL {
-                    if ui
-                        .selectable_label(self.active_tab == tab, tab.label())
-                        .clicked()
-                    {
-                        self.active_tab = tab;
+        egui::TopBottomPanel::top("top_bar")
+            .frame(panel_frame(
+                palette.toolbar_bg,
+                palette.seam_border,
+                egui::Margin::symmetric(10, 6),
+            ))
+            .show(ctx, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.heading("souffleur");
+                    ui.separator();
+                    for tab in WorkspaceTab::ALL {
+                        if ui
+                            .selectable_label(self.active_tab == tab, tab.label())
+                            .clicked()
+                        {
+                            self.active_tab = tab;
+                        }
                     }
-                }
-                ui.separator();
-                render_history_controls(ui, self.history, &mut pending_commands);
-                if ui.button("+ New / Import").clicked() {
-                    self.import_modal.open = true;
-                    self.import_modal.error = None;
-                }
-                if ui.button("Quick Search (Ctrl+K)").clicked() {
-                    self.quick_search.open = !self.quick_search.open;
-                }
-                ui.separator();
-                let aud_tip = match &self.output_routing.audience_monitor {
-                    Some(m) => format!("Borderless fullscreen on {m}"),
-                    None => "Separate window (configure monitor in Settings)".to_string(),
-                };
-                ui.toggle_value(&mut self.audience_window_open, "Audience Output")
-                    .on_hover_text(aud_tip);
-                let bcast_tip = match &self.output_routing.broadcast_monitor {
-                    Some(m) => format!("Borderless fullscreen on {m}"),
-                    None => "Separate window (configure monitor in Settings)".to_string(),
-                };
-                ui.toggle_value(&mut self.broadcast_window_open, "Broadcast Output")
-                    .on_hover_text(bcast_tip);
-                let stage_tip = match &self.output_routing.stage_monitor {
-                    Some(m) => format!("Borderless fullscreen on {m}"),
-                    None => "Separate window (configure monitor in Settings)".to_string(),
-                };
-                ui.toggle_value(&mut self.stage_window_open, "Stage Output")
-                    .on_hover_text(stage_tip);
-                let drawer_label = if self.drawer_open {
-                    "Hide Drawer"
-                } else {
-                    "Show Drawer"
-                };
-                if ui.button(drawer_label).clicked() {
-                    self.drawer_open = !self.drawer_open;
+                    ui.separator();
+                    render_history_controls(ui, self.history, &mut pending_commands);
+                    if ui.button("+ New / Import").clicked() {
+                        self.import_modal.open = true;
+                        self.import_modal.error = None;
+                    }
+                    if ui.button("Quick Search (Ctrl+K)").clicked() {
+                        self.quick_search.open = !self.quick_search.open;
+                    }
+                    ui.separator();
+                    let aud_tip = match &self.output_routing.audience_monitor {
+                        Some(m) => format!("Borderless fullscreen on {m}"),
+                        None => "Separate window (configure monitor in Settings)".to_string(),
+                    };
+                    let aud_label = if self.audience_window_open {
+                        "● Audience Output"
+                    } else {
+                        "○ Audience Output"
+                    };
+                    ui.toggle_value(&mut self.audience_window_open, aud_label)
+                        .on_hover_text(aud_tip);
+                    let bcast_tip = match &self.output_routing.broadcast_monitor {
+                        Some(m) => format!("Borderless fullscreen on {m}"),
+                        None => "Separate window (configure monitor in Settings)".to_string(),
+                    };
+                    let bcast_label = if self.broadcast_window_open {
+                        "● Broadcast Output"
+                    } else {
+                        "○ Broadcast Output"
+                    };
+                    ui.toggle_value(&mut self.broadcast_window_open, bcast_label)
+                        .on_hover_text(bcast_tip);
+                    let stage_tip = match &self.output_routing.stage_monitor {
+                        Some(m) => format!("Borderless fullscreen on {m}"),
+                        None => "Separate window (configure monitor in Settings)".to_string(),
+                    };
+                    let stage_label = if self.stage_window_open {
+                        "● Stage Output"
+                    } else {
+                        "○ Stage Output"
+                    };
+                    ui.toggle_value(&mut self.stage_window_open, stage_label)
+                        .on_hover_text(stage_tip);
+                    let drawer_label = if self.drawer_open {
+                        "Hide Drawer"
+                    } else {
+                        "Show Drawer"
+                    };
+                    if ui.button(drawer_label).clicked() {
+                        self.drawer_open = !self.drawer_open;
+                    }
+                });
+                if let Some(err) = &self.last_error {
+                    ui.colored_label(egui::Color32::LIGHT_RED, err);
                 }
             });
-            if let Some(err) = &self.last_error {
-                ui.colored_label(egui::Color32::LIGHT_RED, err);
-            }
-        });
 
         if self.drawer_open {
             let cache_dir = self.thumb_cache_dir();
             egui::TopBottomPanel::bottom("asset_drawer")
                 .resizable(true)
                 .default_height(175.0)
+                .frame(panel_frame(
+                    palette.drawer_bg,
+                    palette.seam_border,
+                    egui::Margin::symmetric(10, 8),
+                ))
                 .show(ctx, |ui| {
                     render_asset_drawer(
                         ui,
@@ -704,75 +731,83 @@ impl OperatorApp {
                         self.live_state.as_ref(),
                         cache_dir,
                         &mut self.textures,
+                        palette,
                         &mut self.import_modal.open,
                         &mut pending_commands,
                     );
                 });
         }
 
-        egui::CentralPanel::default().show(ctx, |ui| match self.active_tab {
-            WorkspaceTab::Show => render_show_workspace(
-                ui,
-                &mut self.show_ws,
-                &self.projects,
-                &self.shows,
-                self.active_show.as_ref(),
-                self.live_state.as_ref(),
-                self.playback_state.as_ref(),
-                &self.played_items,
-                self.audience_frame.as_ref(),
-                self.broadcast_frame.as_ref(),
-                &self.keybindings,
-                timer_remaining,
-                &wall_clock,
-                &mut self.textures,
-                &mut self.import_modal.open,
-                &mut pending_commands,
-            ),
-            WorkspaceTab::Edit => render_edit_workspace(
-                ui,
-                &mut self.edit_ws,
-                self.active_show.as_ref(),
-                &mut pending_commands,
-            ),
-            WorkspaceTab::Reflow => render_reflow_workspace(
-                ui,
-                &mut self.reflow_title,
-                &mut self.reflow_category,
-                &mut self.reflow_text,
-                self.active_show.as_ref(),
-                &mut pending_commands,
-            ),
-            WorkspaceTab::Stage => render_stage_workspace(
-                ui,
-                self.stage_snapshot.as_ref(),
-                &mut self.stage_message_input,
-                &mut self.stage_message_flash,
-                &mut self.stage_window_open,
-                &wall_clock,
-                flash_on,
-                &mut pending_commands,
-            ),
-            WorkspaceTab::Settings => render_settings_workspace(
-                ui,
-                &mut self.settings_ws,
-                &mut self.theme,
-                self.locale_info.as_ref(),
-                self.status.as_ref(),
-                self.storage_info.as_ref(),
-                &self.backups,
-                &mut self.monitors,
-                &mut self.output_routing,
-                &mut self.keybindings,
-                &mut self.audience_output,
-                &mut self.broadcast_output,
-                &mut self.audience_window_open,
-                &mut self.broadcast_window_open,
-                &mut self.stage_window_open,
-                self.active_show.as_ref(),
-                &mut pending_commands,
-            ),
-        });
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(palette.canvas_well_bg))
+            .show(ctx, |ui| match self.active_tab {
+                WorkspaceTab::Show => render_show_workspace(
+                    ui,
+                    &mut self.show_ws,
+                    &self.projects,
+                    &self.shows,
+                    self.active_show.as_ref(),
+                    self.live_state.as_ref(),
+                    self.playback_state.as_ref(),
+                    &self.played_items,
+                    self.audience_frame.as_ref(),
+                    self.broadcast_frame.as_ref(),
+                    &self.keybindings,
+                    timer_remaining,
+                    &wall_clock,
+                    &mut self.textures,
+                    palette,
+                    &mut self.import_modal.open,
+                    &mut pending_commands,
+                ),
+                WorkspaceTab::Edit => render_edit_workspace(
+                    ui,
+                    &mut self.edit_ws,
+                    self.active_show.as_ref(),
+                    palette,
+                    &mut pending_commands,
+                ),
+                WorkspaceTab::Reflow => render_reflow_workspace(
+                    ui,
+                    &mut self.reflow_title,
+                    &mut self.reflow_category,
+                    &mut self.reflow_text,
+                    self.active_show.as_ref(),
+                    palette,
+                    &mut pending_commands,
+                ),
+                WorkspaceTab::Stage => render_stage_workspace(
+                    ui,
+                    self.stage_snapshot.as_ref(),
+                    &mut self.stage_message_input,
+                    &mut self.stage_message_flash,
+                    &mut self.stage_window_open,
+                    &wall_clock,
+                    flash_on,
+                    palette,
+                    &mut pending_commands,
+                ),
+                WorkspaceTab::Settings => render_settings_workspace(
+                    ui,
+                    &mut self.settings_ws,
+                    &mut self.theme,
+                    self.locale_info.as_ref(),
+                    self.status.as_ref(),
+                    self.storage_info.as_ref(),
+                    &self.backups,
+                    &mut self.monitors,
+                    &mut self.output_routing,
+                    &mut self.keybindings,
+                    &mut self.audience_output,
+                    &mut self.broadcast_output,
+                    &mut self.audience_window_open,
+                    &mut self.broadcast_window_open,
+                    &mut self.stage_window_open,
+                    self.active_show.as_ref(),
+                    palette,
+                    &mut pending_commands,
+                ),
+            });
 
         render_quick_search_modal(
             ctx,

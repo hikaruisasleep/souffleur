@@ -592,14 +592,22 @@ fn harness_opacity_stage_overflow_and_resizable_show_render() {
 
     let mut app = OperatorApp::new(runtime);
     let ctx = egui::Context::default();
-    for tab in [
-        WorkspaceTab::Edit,
-        WorkspaceTab::Show,
-        WorkspaceTab::Stage,
-        WorkspaceTab::Settings,
-    ] {
-        app.active_tab = tab;
-        let out = ctx.run(egui::RawInput::default(), |ctx| app.render_ui(ctx));
-        assert!(!out.shapes.is_empty());
+    for theme in UiTheme::ALL {
+        let p = theme.palette();
+        assert_ne!(p.toolbar_bg, p.canvas_well_bg);
+        assert_ne!(p.sidebar_bg, p.canvas_well_bg);
+        assert_ne!(p.inspector_bg, p.canvas_well_bg);
+        assert_ne!(p.drawer_bg, p.canvas_well_bg);
+        app.theme = theme;
+        for tab in [
+            WorkspaceTab::Edit,
+            WorkspaceTab::Show,
+            WorkspaceTab::Stage,
+            WorkspaceTab::Settings,
+        ] {
+            app.active_tab = tab;
+            let out = ctx.run(egui::RawInput::default(), |ctx| app.render_ui(ctx));
+            assert!(!out.shapes.is_empty());
+        }
     }
 }

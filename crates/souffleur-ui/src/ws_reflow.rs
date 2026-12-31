@@ -4,6 +4,8 @@ use souffleur_control::Command;
 use souffleur_domain::item::SlideItemKind;
 use souffleur_domain::show::Show;
 
+use crate::workspaces::{panel_frame, section_header_bar, UiPalette};
+
 pub fn show_to_reflow_text(show: &Show) -> String {
     let mut parts = Vec::new();
     for entry in show
@@ -40,15 +42,10 @@ pub fn render_reflow_workspace(
     category: &mut String,
     text: &mut String,
     active_show: Option<&Show>,
+    palette: UiPalette,
     commands: &mut Vec<Command>,
 ) {
-    ui.heading("Reflow / Plain-Text Lyrics Editor");
-    ui.separator();
-    ui.horizontal_wrapped(|ui| {
-        ui.label("Title:");
-        ui.text_edit_singleline(title);
-        ui.label("Category:");
-        ui.text_edit_singleline(category);
+    section_header_bar(ui, palette, "REFLOW / PLAIN-TEXT LYRICS EDITOR", |ui| {
         if let Some(show) = active_show {
             if ui.button("Load Active Show").clicked() {
                 *title = show.metadata.title.clone();
@@ -57,47 +54,68 @@ pub fn render_reflow_workspace(
             }
         }
     });
-    ui.horizontal_wrapped(|ui| {
-        ui.label("Insert Header:");
-        for hdr in [
-            "[Verse 1]",
-            "[Verse 2]",
-            "[Chorus]",
-            "[Pre-Chorus]",
-            "[Bridge]",
-            "[Tag]",
-        ] {
-            if ui.small_button(hdr).clicked() {
-                if !text.ends_with('\n') && !text.is_empty() {
-                    text.push('\n');
+
+    panel_frame(
+        palette.sub_bar_bg,
+        palette.seam_border,
+        egui::Margin::symmetric(10, 6),
+    )
+    .show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Title:");
+            ui.text_edit_singleline(title);
+            ui.label("Category:");
+            ui.text_edit_singleline(category);
+            ui.separator();
+            ui.label("Insert Header:");
+            for hdr in [
+                "[Verse 1]",
+                "[Verse 2]",
+                "[Chorus]",
+                "[Pre-Chorus]",
+                "[Bridge]",
+                "[Tag]",
+            ] {
+                if ui.small_button(hdr).clicked() {
+                    if !text.ends_with('\n') && !text.is_empty() {
+                        text.push('\n');
+                    }
+                    text.push_str(&format!("\n{hdr}\n"));
                 }
-                text.push_str(&format!("\n{hdr}\n"));
             }
-        }
+        });
     });
-    ui.add_space(4.0);
-    ui.add(
-        egui::TextEdit::multiline(text)
-            .desired_rows(12)
-            .desired_width(f32::INFINITY),
-    );
-    ui.horizontal(|ui| {
-        if let Some(show) = active_show {
-            if ui.button("Update Active Show").clicked() {
-                commands.push(Command::ReplaceShowFromReflow {
-                    show_id: show.id,
+
+    panel_frame(
+        palette.canvas_well_bg,
+        palette.seam_border,
+        egui::Margin::same(10),
+    )
+    .show(ui, |ui| {
+        ui.add(
+            egui::TextEdit::multiline(text)
+                .desired_rows(14)
+                .desired_width(f32::INFINITY),
+        );
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if let Some(show) = active_show {
+                if ui.button("Update Active Show").clicked() {
+                    commands.push(Command::ReplaceShowFromReflow {
+                        show_id: show.id,
+                        title: title.clone(),
+                        category: category.clone(),
+                        text: text.clone(),
+                    });
+                }
+            }
+            if ui.button("Import as New Show").clicked() {
+                commands.push(Command::ImportPlainTextLyrics {
                     title: title.clone(),
                     category: category.clone(),
                     text: text.clone(),
                 });
             }
-        }
-        if ui.button("Import as New Show").clicked() {
-            commands.push(Command::ImportPlainTextLyrics {
-                title: title.clone(),
-                category: category.clone(),
-                text: text.clone(),
-            });
-        }
+        });
     });
 }

@@ -15,7 +15,7 @@ use souffleur_domain::item::{
 use souffleur_domain::show::{Show, Slide};
 
 use crate::canvas::{paint_wrapped_rich_text, to_color32};
-use crate::workspaces::compute_snap;
+use crate::workspaces::{compute_snap, panel_frame, section_header_bar, UiPalette};
 
 #[derive(Default)]
 pub struct EditWorkspaceState {
@@ -51,10 +51,9 @@ pub fn render_edit_workspace(
     ui: &mut egui::Ui,
     state: &mut EditWorkspaceState,
     active_show: Option<&Show>,
+    palette: UiPalette,
     commands: &mut Vec<Command>,
 ) {
-    ui.heading("Edit Workspace (WYSIWYG Canvas)");
-    ui.separator();
     let Some(show) = active_show else {
         ui.label("Activate or create a show to edit slide items.");
         return;
@@ -97,9 +96,13 @@ pub fn render_edit_workspace(
         .resizable(true)
         .default_width(230.0)
         .width_range(150.0..=360.0)
+        .frame(panel_frame(
+            palette.sidebar_bg,
+            palette.seam_border,
+            egui::Margin::same(8),
+        ))
         .show_inside(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.strong("Slides");
+            section_header_bar(ui, palette, "SLIDES", |ui| {
                 if ui.small_button("+ Slide").clicked() {
                     commands.push(Command::AddSlide {
                         show_id: show.id,
@@ -108,6 +111,7 @@ pub fn render_edit_workspace(
                     });
                 }
             });
+            ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut state.new_group_name)
@@ -243,9 +247,14 @@ pub fn render_edit_workspace(
         .resizable(true)
         .default_width(240.0)
         .width_range(160.0..=360.0)
+        .frame(panel_frame(
+            palette.inspector_bg,
+            palette.seam_border,
+            egui::Margin::same(8),
+        ))
         .show_inside(ui, |ui| {
-            ui.strong("Inspector");
-            ui.separator();
+            section_header_bar(ui, palette, "INSPECTOR", |_| {});
+            ui.add_space(4.0);
             if let Some(item) = slide
                 .items
                 .iter()
@@ -334,9 +343,10 @@ pub fn render_edit_workspace(
                     });
                 }
             }
-            ui.separator();
+            ui.add_space(6.0);
+            section_header_bar(ui, palette, "STAGE NOTES", |_| {});
+            ui.add_space(4.0);
             let mut notes = slide.notes.clone();
-            ui.label("Stage Notes:");
             if ui.text_edit_multiline(&mut notes).changed() {
                 commands.push(Command::UpdateSlideNotes {
                     show_id: show.id,
@@ -347,9 +357,21 @@ pub fn render_edit_workspace(
             }
         });
 
-    egui::CentralPanel::default().show_inside(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("+ Slide").clicked() {
+    egui::CentralPanel::default()
+        .frame(panel_frame(
+            palette.canvas_well_bg,
+            palette.seam_border,
+            egui::Margin::same(0),
+        ))
+        .show_inside(ui, |ui| {
+            panel_frame(
+                palette.sub_bar_bg,
+                palette.seam_border,
+                egui::Margin::symmetric(10, 6),
+            )
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("+ Slide").clicked() {
                 commands.push(Command::AddSlide {
                     show_id: show.id,
                     group_id,
@@ -421,26 +443,28 @@ pub fn render_edit_workspace(
                     },
                 });
             }
-            if ui.button("+ Clock").clicked() {
-                commands.push(Command::AddSlideItem {
-                    show_id: show.id,
-                    group_id,
-                    slide_id: slide.id,
-                    item: SlideItem {
-                        id: ItemId::new(),
-                        bounds: Rect::new(1520.0, 40.0, 340.0, 80.0),
-                        z_index: 2,
-                        opacity: 1.0,
-                        template_decorative: false,
-                        kind: SlideItemKind::Clock(DigitalClockItem {
-                            format_24h: true,
-                            show_seconds: true,
-                            style: RichTextStyle::default(),
-                        }),
-                    },
+                    if ui.button("+ Clock").clicked() {
+                        commands.push(Command::AddSlideItem {
+                            show_id: show.id,
+                            group_id,
+                            slide_id: slide.id,
+                            item: SlideItem {
+                                id: ItemId::new(),
+                                bounds: Rect::new(1520.0, 40.0, 340.0, 80.0),
+                                z_index: 2,
+                                opacity: 1.0,
+                                template_decorative: false,
+                                kind: SlideItemKind::Clock(DigitalClockItem {
+                                    format_24h: true,
+                                    show_seconds: true,
+                                    style: RichTextStyle::default(),
+                                }),
+                            },
+                        });
+                    }
                 });
-            }
-        });
+            });
+            ui.add_space(8.0);
 
         if state.editing_item_id.is_none()
             && !ui.ctx().wants_keyboard_input()

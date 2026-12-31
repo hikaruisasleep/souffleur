@@ -127,6 +127,28 @@ pub enum UiTheme {
     HighContrast,
 }
 
+/// High-contrast stepped surface palette for studio workspace separation.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct UiPalette {
+    pub toolbar_bg: Color32,
+    pub sidebar_bg: Color32,
+    pub inspector_bg: Color32,
+    pub drawer_bg: Color32,
+    pub canvas_well_bg: Color32,
+    pub sub_bar_bg: Color32,
+    pub preview_well_bg: Color32,
+    pub card_bg: Color32,
+    pub card_border: Color32,
+    pub seam_border: Color32,
+    pub subtle_border: Color32,
+    pub accent: Color32,
+    pub live_highlight: Color32,
+    pub danger_bg: Color32,
+    pub danger_border: Color32,
+    pub text_primary: Color32,
+    pub text_muted: Color32,
+}
+
 impl UiTheme {
     pub const ALL: [Self; 3] = [Self::Dark, Self::Light, Self::HighContrast];
 
@@ -154,18 +176,151 @@ impl UiTheme {
         }
     }
 
-    pub fn apply_to_egui(self, ctx: &egui::Context) {
+    pub const fn palette(self) -> UiPalette {
         match self {
-            Self::Dark => ctx.set_visuals(egui::Visuals::dark()),
-            Self::Light => ctx.set_visuals(egui::Visuals::light()),
-            Self::HighContrast => {
-                let mut visuals = egui::Visuals::dark();
-                visuals.override_text_color = Some(Color32::WHITE);
-                visuals.window_stroke = Stroke::new(2.0, Color32::YELLOW);
-                ctx.set_visuals(visuals);
-            }
+            Self::Dark => UiPalette {
+                toolbar_bg: Color32::from_rgb(54, 55, 62),
+                sidebar_bg: Color32::from_rgb(41, 42, 48),
+                inspector_bg: Color32::from_rgb(43, 44, 50),
+                drawer_bg: Color32::from_rgb(46, 47, 54),
+                canvas_well_bg: Color32::from_rgb(20, 21, 25),
+                sub_bar_bg: Color32::from_rgb(32, 33, 39),
+                preview_well_bg: Color32::from_rgb(13, 14, 17),
+                card_bg: Color32::from_rgb(52, 54, 62),
+                card_border: Color32::from_rgb(76, 80, 92),
+                seam_border: Color32::from_rgb(12, 13, 16),
+                subtle_border: Color32::from_rgb(68, 72, 82),
+                accent: Color32::from_rgb(59, 130, 246),
+                live_highlight: Color32::from_rgb(245, 158, 11),
+                danger_bg: Color32::from_rgb(127, 29, 29),
+                danger_border: Color32::from_rgb(220, 38, 38),
+                text_primary: Color32::from_rgb(241, 245, 249),
+                text_muted: Color32::from_rgb(156, 163, 175),
+            },
+            Self::Light => UiPalette {
+                toolbar_bg: Color32::from_rgb(226, 232, 240),
+                sidebar_bg: Color32::from_rgb(236, 240, 245),
+                inspector_bg: Color32::from_rgb(233, 238, 244),
+                drawer_bg: Color32::from_rgb(229, 234, 241),
+                canvas_well_bg: Color32::from_rgb(203, 213, 225),
+                sub_bar_bg: Color32::from_rgb(216, 223, 233),
+                preview_well_bg: Color32::from_rgb(15, 23, 42),
+                card_bg: Color32::from_rgb(248, 250, 252),
+                card_border: Color32::from_rgb(148, 163, 184),
+                seam_border: Color32::from_rgb(100, 116, 139),
+                subtle_border: Color32::from_rgb(176, 187, 201),
+                accent: Color32::from_rgb(37, 99, 235),
+                live_highlight: Color32::from_rgb(217, 119, 6),
+                danger_bg: Color32::from_rgb(254, 226, 226),
+                danger_border: Color32::from_rgb(220, 38, 38),
+                text_primary: Color32::from_rgb(15, 23, 42),
+                text_muted: Color32::from_rgb(71, 85, 105),
+            },
+            Self::HighContrast => UiPalette {
+                toolbar_bg: Color32::from_rgb(28, 28, 32),
+                sidebar_bg: Color32::from_rgb(18, 18, 22),
+                inspector_bg: Color32::from_rgb(20, 20, 24),
+                drawer_bg: Color32::from_rgb(24, 24, 28),
+                canvas_well_bg: Color32::from_rgb(6, 6, 8),
+                sub_bar_bg: Color32::from_rgb(12, 12, 16),
+                preview_well_bg: Color32::BLACK,
+                card_bg: Color32::from_rgb(30, 30, 36),
+                card_border: Color32::from_rgb(180, 180, 195),
+                seam_border: Color32::from_rgb(250, 204, 21),
+                subtle_border: Color32::from_rgb(120, 120, 136),
+                accent: Color32::from_rgb(56, 189, 248),
+                live_highlight: Color32::from_rgb(250, 204, 21),
+                danger_bg: Color32::from_rgb(153, 27, 27),
+                danger_border: Color32::from_rgb(248, 113, 113),
+                text_primary: Color32::WHITE,
+                text_muted: Color32::from_rgb(212, 212, 216),
+            },
         }
     }
+
+    pub fn apply_to_egui(self, ctx: &egui::Context) {
+        let p = self.palette();
+        let mut visuals = match self {
+            Self::Light => egui::Visuals::light(),
+            Self::Dark | Self::HighContrast => egui::Visuals::dark(),
+        };
+        visuals.panel_fill = p.sidebar_bg;
+        visuals.window_fill = p.card_bg;
+        visuals.extreme_bg_color = p.preview_well_bg;
+        visuals.faint_bg_color = p.sub_bar_bg;
+        visuals.window_stroke = Stroke::new(1.5, p.seam_border);
+        visuals.selection.bg_fill = p.accent;
+        visuals.selection.stroke = Stroke::new(1.0, Color32::WHITE);
+
+        visuals.widgets.noninteractive.bg_fill = p.sub_bar_bg;
+        visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.subtle_border);
+        visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, p.text_primary);
+
+        visuals.widgets.inactive.bg_fill = p.card_bg;
+        visuals.widgets.inactive.weak_bg_fill = p.card_bg;
+        visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, p.card_border);
+        visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, p.text_primary);
+
+        visuals.widgets.hovered.bg_fill = p.accent.gamma_multiply(0.45);
+        visuals.widgets.hovered.weak_bg_fill = p.accent.gamma_multiply(0.35);
+        visuals.widgets.hovered.bg_stroke = Stroke::new(1.2, p.accent);
+        visuals.widgets.hovered.fg_stroke = Stroke::new(1.5, p.text_primary);
+
+        visuals.widgets.active.bg_fill = p.accent;
+        visuals.widgets.active.weak_bg_fill = p.accent;
+        visuals.widgets.active.bg_stroke = Stroke::new(1.2, p.text_primary);
+        visuals.widgets.active.fg_stroke = Stroke::new(1.5, Color32::WHITE);
+
+        if matches!(self, Self::HighContrast) {
+            visuals.override_text_color = Some(Color32::WHITE);
+            visuals.window_stroke = Stroke::new(2.0, Color32::YELLOW);
+        }
+        ctx.set_visuals(visuals);
+    }
+}
+
+/// Builds a crisp structural panel frame with a distinct fill and seam border.
+pub fn panel_frame(fill: Color32, seam: Color32, margin: egui::Margin) -> egui::Frame {
+    egui::Frame::NONE
+        .fill(fill)
+        .stroke(Stroke::new(1.0, seam))
+        .inner_margin(margin)
+}
+
+/// Builds an elevated section card frame with subtle border separation.
+pub fn section_card_frame(palette: UiPalette) -> egui::Frame {
+    egui::Frame::NONE
+        .fill(palette.card_bg)
+        .stroke(Stroke::new(1.0, palette.card_border))
+        .corner_radius(4.0)
+        .inner_margin(egui::Margin::same(8))
+}
+
+/// Renders a full-width recessed section header bar with high-contrast label and right controls.
+pub fn section_header_bar(
+    ui: &mut egui::Ui,
+    palette: UiPalette,
+    title: &str,
+    right_content: impl FnOnce(&mut egui::Ui),
+) {
+    egui::Frame::NONE
+        .fill(palette.sub_bar_bg)
+        .stroke(Stroke::new(1.0, palette.seam_border))
+        .inner_margin(egui::Margin::symmetric(8, 5))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(title)
+                        .strong()
+                        .size(12.0)
+                        .color(palette.text_primary),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    right_content(ui);
+                });
+            });
+        });
 }
 
 /// Center-axis snapline indicators for the Edit WYSIWYG canvas.

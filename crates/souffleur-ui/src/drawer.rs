@@ -19,7 +19,7 @@ use souffleur_media::thumbnail::{ThumbnailService, ThumbnailSpec};
 use souffleur_media::transport::MediaLayerTarget;
 
 use crate::canvas::TextureCache;
-use crate::workspaces::DrawerTab;
+use crate::workspaces::{section_card_frame, DrawerTab, UiPalette};
 
 /// Holds local folder scan results and off-thread thumbnail service for the Asset Drawer.
 pub struct DrawerState {
@@ -84,20 +84,28 @@ pub fn render_asset_drawer(
     live_state: Option<&LiveStateSnapshot>,
     thumb_cache_dir: PathBuf,
     textures: &mut TextureCache,
+    palette: UiPalette,
     open_import_modal: &mut bool,
     commands: &mut Vec<Command>,
 ) {
-    ui.horizontal(|ui| {
-        for tab in DrawerTab::ALL {
-            if ui
-                .selectable_label(*drawer_tab == tab, tab.label())
-                .clicked()
-            {
-                *drawer_tab = tab;
-            }
-        }
-    });
-    ui.separator();
+    egui::Frame::NONE
+        .fill(palette.sub_bar_bg)
+        .stroke(egui::Stroke::new(1.0, palette.seam_border))
+        .inner_margin(egui::Margin::symmetric(8, 4))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.horizontal(|ui| {
+                for tab in DrawerTab::ALL {
+                    if ui
+                        .selectable_label(*drawer_tab == tab, tab.label())
+                        .clicked()
+                    {
+                        *drawer_tab = tab;
+                    }
+                }
+            });
+        });
+    ui.add_space(4.0);
 
     egui::ScrollArea::vertical().show(ui, |ui| match drawer_tab {
         DrawerTab::Shows => {
@@ -148,7 +156,7 @@ pub fn render_asset_drawer(
                     {
                         continue;
                     }
-                    ui.group(|ui| {
+                    section_card_frame(palette).show(ui, |ui| {
                         ui.horizontal(|ui| {
                             if ui
                                 .button(format!("▶ {} [{}]", s.title, s.category))
@@ -219,7 +227,7 @@ pub fn render_asset_drawer(
             ui.horizontal_wrapped(|ui| {
                 let ctx = ui.ctx().clone();
                 for entry in &state.media_entries {
-                    ui.group(|ui| {
+                    section_card_frame(palette).show(ui, |ui| {
                         ui.vertical(|ui| {
                             if let Some(svc) = &state.thumb_service {
                                 if let Some(rec) = svc.get(&entry.path) {
@@ -301,7 +309,7 @@ pub fn render_asset_drawer(
                     .unwrap_or(&[]);
                 for ov in overlays {
                     let is_active = active_ids.contains(&ov.id);
-                    ui.group(|ui| {
+                    section_card_frame(palette).show(ui, |ui| {
                         ui.horizontal(|ui| {
                             let label = if is_active {
                                 format!("● {} (Live)", ov.name)
@@ -406,7 +414,7 @@ pub fn render_asset_drawer(
             });
             ui.horizontal_wrapped(|ui| {
                 for tpl in templates {
-                    ui.group(|ui| {
+                    section_card_frame(palette).show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.label(&tpl.name);
                             if let Some(show) = active_show {

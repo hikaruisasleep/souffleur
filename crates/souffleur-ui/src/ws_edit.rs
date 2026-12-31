@@ -152,7 +152,7 @@ pub fn render_edit_workspace(
                         resp.context_menu(|ui| {
                             render_slide_group_menu_items(
                                 ui,
-                                show.id,
+                                show,
                                 rs,
                                 &mut state.custom_group_name,
                                 commands,
